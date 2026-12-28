@@ -1,0 +1,109 @@
+name: TestFlight
+
+# Runs only when someone with write access starts it from the Actions tab.
+# Do not add a pull_request trigger: this job uses Apple signing secrets.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+env:
+  GODOT_RELEASE: https://github.com/godotengine/godot-builds/releases/download/4.8-stable
+  GODOT_ZIP: Godot_v4.8-stable_macos.arm64.zip
+  GODOT_ZIP_SHA256: dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a
+  TEMPLATES: Godot_v4.8-stable_export_templates.tpz
+  TEMPLATES_SHA256: b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check settings
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
+        run: |
+          missing=0
+          for name in TEAM_ID KEY_ID ISSUER_ID KEY_P8 BUNDLE_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing setting: $name"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: Install Godot
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO --retry 3 "$GODOT_RELEASE/$GODOT_ZIP"
+          curl -fsSLO --retry 3 "$GODOT_RELEASE/$TEMPLATES"
+          echo "$GODOT_ZIP_SHA256  $GODOT_ZIP" | shasum -a 256 -c -
+          echo "$TEMPLATES_SHA256  $TEMPLATES" | shasum -a 256 -c -
+          unzip -q "$GODOT_ZIP" -d godot
+          dest="$HOME/Library/Application Support/Godot/export_templates/4.8.stable"
+          mkdir -p "$dest"
+          unzip -q -j "$TEMPLATES" templates/ios.zip templates/version.txt -d "$dest"
+
+      - name: Fill in app details
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
+        run: |
+          [[ "$TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || { echo "::error::APPLE_TEAM_ID should be 10 letters and digits"; exit 1; }
+          [[ "$BUNDLE_ID" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::IOS_BUNDLE_ID has invalid characters"; exit 1; }
+          sed -i '' \
+            -e "s/TEAMID0000/$TEAM_ID/" \
+            -e "s/com\.example\.wishhero/$BUNDLE_ID/" \
+            -e "s|^application/version=.*|application/version=\"$GITHUB_RUN_NUMBER\"|" \
+            export_presets.cfg
+          sed -i '' -e "s/TEAMID0000/$TEAM_ID/" ios/ExportOptions.plist
+
+      - name: Export Xcode project
+        run: |
+          godot="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
+          mkdir -p build/ios
+          "$godot" --headless --path . --import
+          "$godot" --headless --path . --export-release "iOS" build/ios/WishHero.ipa
+          test -d build/ios/WishHero.xcodeproj
+
+      # Signing happens in the next step, so no development certificate is needed.
+      - name: Build app
+        run: |
+          xcodebuild archive \
+            -project build/ios/WishHero.xcodeproj \
+            -scheme WishHero \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/WishHero.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Sign and upload to TestFlight
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          key="$RUNNER_TEMP/AuthKey.p8"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$KEY_P8" > "$key")
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/WishHero.xcarchive" \
+            -exportOptionsPlist ios/ExportOptions.plist \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$key" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID"

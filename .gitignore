@@ -5,6 +5,10 @@
 # Exported builds
 build/
 
+# Asset packs stay local until their license is checked: most packs don't
+# allow their files to be shared in a public repository.
+assets/packs/
+
 # Signing secrets: never commit these
 export_credentials.cfg
 *.p8
