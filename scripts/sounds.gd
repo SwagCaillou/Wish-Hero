@@ -8,7 +8,7 @@ const VOICES := 12
 
 var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
-const MUSIC := "res://assets/private/music/"
+const MUSIC := "res://assets/music/"
 const MUSIC_VOLUME := -9.0
 
 var _music := AudioStreamPlayer.new()

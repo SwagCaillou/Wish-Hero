@@ -59,6 +59,8 @@ func _ready() -> void:
 	# Without a display the window starts tiny. Use an iPhone 16 Pro's screen.
 	get_window().size = Vector2i(2622, 1206)
 	if _only in ["", "checks"]:
+		for track: String in ["title", "map", "battle", "elite", "mini", "boss"]:
+			_check(ResourceLoader.exists(Sounds.MUSIC + track + ".ogg"), "no music for " + track)
 		_check_wishes()
 		await _check_battle_taps()
 	if _only in ["", "map"]:

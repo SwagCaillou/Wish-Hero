@@ -22,3 +22,4 @@ To run it, open `project.godot` in Godot and press F5.
 - The hero and the people you can summon are adapted from a CC0 sprite pack
 - The old mage: LuizMelo (CC0)
 - Sounds: the "800 Game Sound Effects" collection (CC0)
+- Music: "28 High Quality 16-bit RPG Music" by [HydroGene](https://hydrogene.itch.io/high-quality-16-bit-music) (CC0)
