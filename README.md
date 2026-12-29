@@ -8,7 +8,17 @@ A turn-based roguelite for mobile where you type a wish and it gets summoned.
 
 ## Folders
 
-- `scenes/`: Godot scenes
+- `scenes/`: the title screen and the battle
+- `scripts/`: the game's code; enemies, spells, items and charms are listed in `roster.gd`
+- `data/wishes.json`: every wish the game understands
+- `tests/`: automatic checks; how to run them is at the top of `test_battle.gd`
 - `assets/`: art, audio and fonts
 
 To run it, open `project.godot` in Godot and press F5.
+
+## Credits
+
+- Spell effects: PVFX Foundry (CC0)
+- The hero and the people you can summon are adapted from a CC0 sprite pack
+- The old mage: LuizMelo (CC0)
+- Sounds: the "800 Game Sound Effects" collection (CC0)

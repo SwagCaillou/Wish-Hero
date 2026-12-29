@@ -1,0 +1,20 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/battle.gd" id="battle"]
+[ext_resource type="Script" path="res://scripts/battle_hud.gd" id="hud"]
+[ext_resource type="Texture2D" path="res://assets/backgrounds/forest.png" id="forest"]
+
+[node name="Battle" type="Node2D"]
+script = ExtResource("battle")
+
+[node name="Stage" type="Node2D" parent="."]
+
+[node name="Backdrop" type="Sprite2D" parent="Stage"]
+texture = ExtResource("forest")
+centered = false
+
+[node name="Fighters" type="Node2D" parent="Stage"]
+y_sort_enabled = true
+
+[node name="Hud" type="CanvasLayer" parent="."]
+script = ExtResource("hud")

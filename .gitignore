@@ -9,6 +9,15 @@ build/
 # allow their files to be shared in a public repository.
 assets/packs/
 
+# Sprites edited from packs that don't allow sharing, changed or not.
+assets/private/
+
+# Icon ideas that weren't used.
+assets/icon/app icon*
+
+# The design and money plans stay on this PC while the repository is public.
+plan/
+
 # Signing secrets: never commit these
 export_credentials.cfg
 *.p8

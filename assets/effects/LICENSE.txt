@@ -1,0 +1,2 @@
+Effects from PVFX Foundry 1.4 (https://pvfx.deimos.studio), CC0 1.0 Universal.
+The sprite sheets in this folder are unchanged copies of the "lit" grid sheets.

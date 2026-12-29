@@ -1,0 +1,129 @@
+[gd_resource type="Theme" format=3]
+
+[ext_resource type="FontFile" path="res://assets/ui/pixel_font.fnt" id="font"]
+[ext_resource type="Texture2D" path="res://assets/ui/button.png" id="button"]
+[ext_resource type="Texture2D" path="res://assets/ui/button_pressed.png" id="button_pressed"]
+[ext_resource type="Texture2D" path="res://assets/ui/button_disabled.png" id="button_disabled"]
+[ext_resource type="Texture2D" path="res://assets/ui/gold.png" id="gold"]
+[ext_resource type="Texture2D" path="res://assets/ui/gold_pressed.png" id="gold_pressed"]
+[ext_resource type="Texture2D" path="res://assets/ui/panel.png" id="panel"]
+[ext_resource type="Texture2D" path="res://assets/ui/field.png" id="field"]
+
+[sub_resource type="StyleBoxTexture" id="s_button"]
+texture = ExtResource("button")
+texture_margin_left = 5.0
+texture_margin_top = 5.0
+texture_margin_right = 5.0
+texture_margin_bottom = 5.0
+content_margin_left = 5.0
+content_margin_top = 4.0
+content_margin_right = 5.0
+content_margin_bottom = 5.0
+
+[sub_resource type="StyleBoxTexture" id="s_pressed"]
+texture = ExtResource("button_pressed")
+texture_margin_left = 5.0
+texture_margin_top = 5.0
+texture_margin_right = 5.0
+texture_margin_bottom = 5.0
+content_margin_left = 5.0
+content_margin_top = 6.0
+content_margin_right = 5.0
+content_margin_bottom = 3.0
+
+[sub_resource type="StyleBoxTexture" id="s_disabled"]
+texture = ExtResource("button_disabled")
+texture_margin_left = 5.0
+texture_margin_top = 5.0
+texture_margin_right = 5.0
+texture_margin_bottom = 5.0
+content_margin_left = 5.0
+content_margin_top = 4.0
+content_margin_right = 5.0
+content_margin_bottom = 5.0
+
+[sub_resource type="StyleBoxTexture" id="s_gold"]
+texture = ExtResource("gold")
+texture_margin_left = 5.0
+texture_margin_top = 5.0
+texture_margin_right = 5.0
+texture_margin_bottom = 5.0
+content_margin_left = 5.0
+content_margin_top = 4.0
+content_margin_right = 5.0
+content_margin_bottom = 5.0
+
+[sub_resource type="StyleBoxTexture" id="s_gold_pressed"]
+texture = ExtResource("gold_pressed")
+texture_margin_left = 5.0
+texture_margin_top = 5.0
+texture_margin_right = 5.0
+texture_margin_bottom = 5.0
+content_margin_left = 5.0
+content_margin_top = 6.0
+content_margin_right = 5.0
+content_margin_bottom = 3.0
+
+[sub_resource type="StyleBoxTexture" id="s_panel"]
+texture = ExtResource("panel")
+texture_margin_left = 5.0
+texture_margin_top = 5.0
+texture_margin_right = 5.0
+texture_margin_bottom = 5.0
+content_margin_left = 5.0
+content_margin_top = 4.0
+content_margin_right = 5.0
+content_margin_bottom = 5.0
+
+[sub_resource type="StyleBoxTexture" id="s_field"]
+texture = ExtResource("field")
+texture_margin_left = 5.0
+texture_margin_top = 5.0
+texture_margin_right = 5.0
+texture_margin_bottom = 5.0
+content_margin_left = 7.0
+content_margin_top = 5.0
+content_margin_right = 7.0
+content_margin_bottom = 4.0
+
+[sub_resource type="StyleBoxEmpty" id="s_empty"]
+
+[resource]
+default_font = ExtResource("font")
+default_font_size = 10
+Button/colors/font_color = Color(1, 1, 1, 1)
+Button/colors/font_disabled_color = Color(0.62, 0.58, 0.7, 1)
+Button/colors/font_focus_color = Color(1, 1, 1, 1)
+Button/colors/font_hover_color = Color(1, 1, 1, 1)
+Button/colors/font_pressed_color = Color(0.86, 0.8, 0.96, 1)
+Button/constants/line_spacing = 2
+Button/styles/disabled = SubResource("s_disabled")
+Button/styles/focus = SubResource("s_empty")
+Button/styles/hover = SubResource("s_button")
+Button/styles/normal = SubResource("s_button")
+Button/styles/pressed = SubResource("s_pressed")
+GoldButton/base_type = &"Button"
+GoldButton/colors/font_color = Color(0.16, 0.08, 0.04, 1)
+GoldButton/colors/font_focus_color = Color(0.16, 0.08, 0.04, 1)
+GoldButton/colors/font_hover_color = Color(0.16, 0.08, 0.04, 1)
+GoldButton/colors/font_pressed_color = Color(0.16, 0.08, 0.04, 1)
+GoldButton/styles/hover = SubResource("s_gold")
+GoldButton/styles/normal = SubResource("s_gold")
+GoldButton/styles/pressed = SubResource("s_gold_pressed")
+WordButton/base_type = &"Button"
+WordButton/colors/font_color = Color(0.42, 0.78, 1, 1)
+WordButton/colors/font_hover_color = Color(0.7, 0.9, 1, 1)
+WordButton/colors/font_pressed_color = Color(1, 1, 1, 1)
+WordButton/styles/hover = SubResource("s_empty")
+WordButton/styles/normal = SubResource("s_empty")
+WordButton/styles/pressed = SubResource("s_empty")
+Label/colors/font_shadow_color = Color(0.06, 0.03, 0.1, 0.9)
+Label/constants/line_spacing = 2
+Label/constants/shadow_offset_x = 1
+Label/constants/shadow_offset_y = 1
+LineEdit/colors/caret_color = Color(1, 0.85, 0.3, 1)
+LineEdit/colors/font_color = Color(1, 1, 1, 1)
+LineEdit/colors/font_placeholder_color = Color(0.6, 0.55, 0.72, 1)
+LineEdit/styles/focus = SubResource("s_empty")
+LineEdit/styles/normal = SubResource("s_field")
+PanelContainer/styles/panel = SubResource("s_panel")

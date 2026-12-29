@@ -1,12 +1,19 @@
 name: TestFlight
 
-# Runs only when someone with write access starts it from the Actions tab.
+# Runs only when someone with write access starts it: from the Actions tab, or by
+# pushing a tag such as testflight-5.
 # Do not add a pull_request trigger: this job uses Apple signing secrets.
 on:
   workflow_dispatch:
+  push:
+    tags: ["testflight-*"]
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash
 
 concurrency:
   group: testflight
@@ -76,13 +83,13 @@ jobs:
           godot="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
           mkdir -p build/ios
           "$godot" --headless --path . --import
-          "$godot" --headless --path . --export-release "iOS" build/ios/WishHero.ipa
+          bash .github/run-and-report.sh "$godot" --headless --path . --export-release "iOS" build/ios/WishHero.ipa
           test -d build/ios/WishHero.xcodeproj
 
       # Signing happens in the next step, so no development certificate is needed.
       - name: Build app
         run: |
-          xcodebuild archive \
+          bash .github/run-and-report.sh xcodebuild archive \
             -project build/ios/WishHero.xcodeproj \
             -scheme WishHero \
             -configuration Release \
@@ -99,7 +106,7 @@ jobs:
           key="$RUNNER_TEMP/AuthKey.p8"
           trap 'rm -f "$key"' EXIT
           (umask 077; printf '%s\n' "$KEY_P8" > "$key")
-          xcodebuild -exportArchive \
+          bash .github/run-and-report.sh xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/WishHero.xcarchive" \
             -exportOptionsPlist ios/ExportOptions.plist \
             -exportPath "$RUNNER_TEMP/export" \
