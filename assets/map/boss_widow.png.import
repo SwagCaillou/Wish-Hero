@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ih157on1uilk"
-path="res://.godot/imported/idle.png-f9d5a63c56d12100c730d8a3b2b1a8bf.ctex"
+uid="uid://bdgjx75fgauba"
+path="res://.godot/imported/boss_widow.png-efd6e8edb20e0834da965571420e1688.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/characters/enemies/treant/map/idle.png"
-dest_files=["res://.godot/imported/idle.png-f9d5a63c56d12100c730d8a3b2b1a8bf.ctex"]
+source_file="res://assets/map/boss_widow.png"
+dest_files=["res://.godot/imported/boss_widow.png-efd6e8edb20e0834da965571420e1688.ctex"]
 
 [params]
 

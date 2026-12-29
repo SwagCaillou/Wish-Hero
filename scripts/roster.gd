@@ -24,19 +24,20 @@ const HERO := {
 	"anims": {"idle": 5.0, "cast": 11.0, "attack": 12.0, "hurt": 9.0, "defeat": 6.0, "wish": 8.0},
 }
 
-## slam: a stronger hit that's announced a turn early (tell). ranged: attacks from
-## where they stand. wish_rate: how much faster the wish bar fills against them.
-## big: takes up a lot of room, so others stand in front. map: a smaller version of a
-## boss for the map, whose art is in a folder called map.
+## slam: a stronger hit that's announced a turn early (tell). ranged: shoots from
+## where they stand. strike: too rooted to walk, so this bursts out of the ground under
+## the wizard instead. reach: how far from the wizard a big one stops. wish_rate: how
+## much faster the wish bar fills against them.
+## big: takes up a lot of room, so others stand in front.
 const ENEMIES := {
 	"slime": {"title": "Dewdrop", "sound": "slime", "impact": "splat", "hp": 22, "damage": 4, "weak": ["lightning", "ice"], "resist": ["water", "heavy"],
 		"art": FOREST + "slime", "cell": Vector2(96, 80), "feet": Vector2(48, 71), "height": 42, "anims": ENEMY_ANIMS},
 	"mossling": {"title": "Mossling", "sound": "growl", "impact": "hurt", "hp": 27, "damage": 4, "weak": ["fire", "sharp"], "resist": ["water", "nature", "poison"],
 		"art": FOREST + "mossling", "cell": Vector2(96, 80), "feet": Vector2(48, 71), "height": 46, "anims": ENEMY_ANIMS},
-	"treant": {"title": "Old Bramble", "sound": "creak", "impact": "smash", "hp": 100, "damage": 6, "slam": 14, "wish_rate": 2.0, "tell": "raises its heavy arms!", "weak": ["fire", "sharp"], "resist": ["water", "nature", "earth", "wind"],
-		"art": FOREST + "treant", "cell": Vector2(212, 168), "feet": Vector2(118, 158), "height": 142, "anims": BOSS_ANIMS, "big": true, "map": {"cell": Vector2(120, 104), "feet": Vector2(62, 95)}},
-	"widow": {"title": "The Pale Widow", "sound": "hiss", "impact": "sharp", "hp": 88, "damage": 6, "slam": 14, "wish_rate": 2.0, "tell": "rears up, fangs dripping!", "weak": ["loud", "ice"], "resist": ["poison", "nature", "shadow"],
-		"art": FOREST + "widow", "cell": Vector2(212, 130), "feet": Vector2(112, 118), "height": 84, "anims": BOSS_ANIMS, "big": true, "map": {"cell": Vector2(128, 78), "feet": Vector2(66, 70)}},
+	"treant": {"title": "Old Bramble", "sound": "creak", "impact": "smash", "hp": 100, "damage": 6, "slam": 14, "wish_rate": 2.0, "tell": "raises its heavy arms!", "strike": "thorn-wall", "weak": ["fire", "sharp"], "resist": ["water", "nature", "earth", "wind"],
+		"art": FOREST + "treant", "cell": Vector2(212, 168), "feet": Vector2(118, 158), "height": 142, "anims": BOSS_ANIMS, "big": true},
+	"widow": {"title": "The Pale Widow", "sound": "hiss", "impact": "sharp", "hp": 88, "damage": 6, "slam": 14, "wish_rate": 2.0, "tell": "rears up, fangs dripping!", "reach": 104, "weak": ["loud", "ice"], "resist": ["poison", "nature", "shadow"],
+		"art": FOREST + "widow", "cell": Vector2(212, 130), "feet": Vector2(112, 118), "height": 84, "anims": BOSS_ANIMS, "big": true},
 	"warchief": {"title": "The Warchief", "sound": "ogre", "impact": "smash", "hp": 82, "damage": 6, "slam": 13, "wish_rate": 2.0, "tell": "lifts his cleaver high!", "weak": ["lightning", "shiny"], "resist": ["sharp", "poison"],
 		"art": PRIVATE + "warchief", "cell": Vector2(176, 176), "feet": Vector2(87, 132), "height": 88, "anims": ENEMY_ANIMS},
 	"weaver": {"title": "Weaver", "sound": "hiss", "impact": "sharp", "hp": 20, "damage": 4, "weak": ["fire", "heavy"], "resist": ["poison", "shadow"],

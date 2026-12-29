@@ -334,12 +334,19 @@ func _enemy_turn(foe: Fighter) -> void:
 	var is_slam := foe.winding_up
 	foe.winding_up = false
 	Sounds.play(foe.data["sound"])
-	if foe.data.get("ranged", false):
+	var stays: bool = foe.data.get("ranged", false) or foe.data.has("strike")
+	if foe.data.has("strike"):
+		foe.act("attack")
+		await _wait(0.32)
+		Effects.play(_stage, foe.data["strike"], hero.position)
+		Sounds.play("earth")
+		await _wait(0.12)
+	elif stays:
 		foe.act("attack")
 		await _wait(0.35)
 		await _shoot("arcane-bolt-flight", foe.middle() + Vector2(-20, 0), hero.middle())
 	else:
-		await _dash(foe, hero.home + Vector2(foe.body_height + 18, 1), 0.2)
+		await _dash(foe, hero.home + Vector2(foe.data.get("reach", foe.body_height + 18), 1), 0.2)
 		foe.act("attack")
 		await _wait(0.3)
 	if is_slam:
@@ -348,7 +355,7 @@ func _enemy_turn(foe: Fighter) -> void:
 		_show.shake(6)
 	_hurt_hero(roundi(damage * randf_range(0.85, 1.15)), "smash" if is_slam else str(foe.data.get("impact", "hurt")))
 	await _wait(0.35)
-	if not foe.data.get("ranged", false):
+	if not stays:
 		if Run.charm("thorns") > 0:
 			_float(foe, str(foe.take_hit(int(Run.charm("thorns")))), "c4e070")
 			if not foe.alive():

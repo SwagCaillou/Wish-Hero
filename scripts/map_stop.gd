@@ -4,6 +4,7 @@ extends BaseButton
 ## "lost" (no longer reachable) and "ahead".
 
 const TOUCH := 38.0
+const BOSS_TOUCH := 54.0
 
 var stop: Dictionary
 var state := "ahead":
@@ -16,7 +17,7 @@ var _time := randf() * TAU
 
 func _init(which: Dictionary) -> void:
 	stop = which
-	size = Vector2.ONE * TOUCH
+	size = Vector2.ONE * (BOSS_TOUCH if stop["kind"] == "boss" else TOUCH)
 	focus_mode = FOCUS_NONE
 
 
@@ -34,7 +35,7 @@ func _draw() -> void:
 		var tree := MapGround.texture("ancient")
 		draw_texture(tree, (middle + Vector2(-tree.get_width() / 2.0, 11 - tree.get_height())).round())
 		return
-	if kind in ["start", "boss"]:
+	if kind == "start":
 		return
 	var faded := state in ["past", "lost"]
 	if kind == "camp" and not faded:
@@ -42,11 +43,13 @@ func _draw() -> void:
 		draw_texture(warm, (middle - warm.get_size() / 2).round(), Color(1, 1, 1, 0.6 + sin(_time * 5.0) * 0.2 + sin(_time * 8.3) * 0.1))
 	if state == "next":
 		var ring := MapGround.texture("ring")
-		var grow := 1.5 if kind == "mini" else 1.0
+		var grow: float = {"mini": 1.5, "boss": 1.95}.get(kind, 1.0)
 		draw_texture_rect(ring, Rect2((middle - ring.get_size() * grow / 2).round(), ring.get_size() * grow), false, Color(1, 1, 1, 0.65 + sin(_time * 4.0) * 0.35))
-	var shown := "loot" if kind == "clear" else kind
-	if kind != "clear":
-		var disc := MapGround.texture("stop_%s%s" % [shown, "_dim" if faded else ""])
+	if kind == "boss":
+		var face := MapGround.texture("boss_" + stop["group"][0])
+		draw_texture(face, (middle - face.get_size() / 2).round())
+	elif kind != "clear":
+		var disc := MapGround.texture("stop_%s%s" % [kind, "_dim" if faded else ""])
 		draw_texture(disc, (middle - disc.get_size() / 2).round())
 	if state == "past":
 		var check := MapGround.texture("check")
