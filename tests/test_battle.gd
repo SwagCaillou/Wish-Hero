@@ -132,8 +132,11 @@ func _check_wishes() -> void:
 func _check_maps() -> void:
 	var kinds := {}
 	var blocked := 0
+	var bosses := {}
 	for map_seed in 400:
 		var stops := RunMap.generate(map_seed)
+		var boss: String = stops.back()["group"][0]
+		bosses[boss] = bosses.get(boss, 0) + 1
 		var starts: int = stops[0]["next"].size()
 		_check(starts == 3, "map %d has %d ways in" % [map_seed, starts])
 		for stop: Dictionary in stops:
@@ -146,9 +149,31 @@ func _check_maps() -> void:
 			if stop["kind"] == "blocked":
 				blocked += 1
 		_check(stops.any(func(stop: Dictionary) -> bool: return stop["col"] == RunMap.REST_COL and stop["kind"] == "camp"), "map %d has no last campfire" % map_seed)
-		_check(stops.any(func(stop: Dictionary) -> bool: return stop["col"] > RunMap.MINI_COL and stop["kind"] == "shop"), "map %d has no late shop" % map_seed)
+		var shops := stops.filter(func(stop: Dictionary) -> bool: return stop["kind"] == "shop")
+		_check(shops.size() in [1, 2] and shops.all(func(stop: Dictionary) -> bool: return stop["col"] > 1), "map %d has %d shops" % [map_seed, shops.size()])
+		_check(shops.any(func(stop: Dictionary) -> bool: return stop["col"] > RunMap.MINI_COL and _leads_to(stops, 0, stop["id"])), "map %d has no late shop within reach" % map_seed)
 	_check(RunMap.generate(7) == RunMap.generate(7), "the same seed should give the same map")
-	print("Maps: 400 checked, %.1f blocked paths each, stops: %s" % [blocked / 400.0, kinds])
+	var pool: Array = Roster.GROUPS["boss"].filter(func(group: Array) -> bool: return ResourceLoader.exists(Roster.ENEMIES[group[0]]["art"] + "/idle.png"))
+	_check(pool.size() >= 2 and bosses.size() == pool.size(), "every boss should turn up, got %s" % bosses)
+	for id: String in Roster.ENEMIES:
+		var info: Dictionary = Roster.ENEMIES[id]
+		for anim: String in info["anims"]:
+			var sheet: String = "%s/%s.png" % [info["art"], anim]
+			if ResourceLoader.exists(info["art"] + "/idle.png"):
+				_check(ResourceLoader.exists(sheet) and int(load(sheet).get_width()) % int(info["cell"].x) == 0 and load(sheet).get_height() == info["cell"].y, "%s doesn't fit its cells" % sheet)
+	print("Maps: 400 checked, %.1f blocked paths each, stops: %s, bosses: %s" % [blocked / 400.0, kinds, bosses])
+
+
+## Whether a stop can be reached from another without clearing a tree.
+func _leads_to(stops: Array, from: int, goal: int) -> bool:
+	var open := [from]
+	for id: int in open:
+		if id == goal:
+			return true
+		for next: int in stops[id]["next"]:
+			if next not in open and stops[next]["kind"] != "blocked":
+				open.append(next)
+	return false
 
 
 func _check_map_screen() -> void:
@@ -203,23 +228,43 @@ func _check_map_screen() -> void:
 ## Gold, prices and what each thing does when you take it.
 func _check_wares() -> void:
 	Run.start(5)
+	_check(Run.spells == [0] and Run.item_count() <= Run.MAX_ITEMS, "a run starts with one spell and no more items than fit")
+	_check(Wares.rewards("battle").all(func(ware: Dictionary) -> bool: return ware["kind"] == "spell"), "the first win should offer spells")
+	Run.spells.append(1)
 	for kind: String in ["battle", "elite", "mini"]:
-		for i in 60:
+		var charms := 0
+		for i in 200:
 			var wares := Wares.rewards(kind)
 			_check(wares.size() == 3 and wares.all(func(ware: Dictionary) -> bool: return Wares.icon(ware) != null and Wares.say(ware) != ""), "%s should offer three things, got %s" % [kind, wares])
 			_check(wares.all(func(ware: Dictionary) -> bool: return ware["kind"] != "heal"), "herbs are no use at full health")
+			charms += wares.filter(func(ware: Dictionary) -> bool: return ware["kind"] == "charm").size()
+		_check(absf(charms / 200.0 - Roster.CHARM_CHANCE[kind]) < 0.13, "%s offered %d charms in 200 wins" % [kind, charms])
+	Run.start(5)
 	for id in Roster.CHARMS:
 		_check(ResourceLoader.exists(Wares.ICONS + id + ".png"), "no picture for " + id)
 	for ware: Dictionary in [{"kind": "spell", "id": 4}, {"kind": "charm", "id": "oak"}, {"kind": "item", "id": 1}, {"kind": "gold", "amount": 16}, {"kind": "wish", "amount": 0.25}]:
 		_check(Wares.give(ware) != "", "%s should say something" % ware)
-	_check(Run.spells == [0, 1, 2, 4] and Run.charms == ["oak"] and Run.items[1] == 2 and Run.gold == 16 and Run.charge == 0.25, "everything given should be there")
+	_check(Run.spells == [0, 4] and Run.charms == ["oak"] and Run.items == [1, 2, 0] and Run.gold == 16 and Run.charge == 0.25, "everything given should be there")
 	_check(Run.charm("shield") == Roster.CHARMS["oak"]["shield"] and Run.charm("gold") == 0, "only owned charms should count")
 	_check(4 not in Wares.choices("spell") and "oak" not in Wares.choices("charm"), "known things shouldn't be offered again")
-	Run.spells.assign(range(Run.MAX_SPELLS))
+	# Three items are all that fit, whatever they are.
+	var smoke := {"kind": "item", "id": 2}
+	_check(Wares.in_the_way(smoke) == [{"kind": "item", "id": 0}, {"kind": "item", "id": 1}], "a full bag should ask what to leave behind, got %s" % [Wares.in_the_way(smoke)])
+	Wares.give(smoke, {"kind": "item", "id": 1})
+	_check(Run.items == [1, 1, 1] and Run.item_count() == Run.MAX_ITEMS, "the new item should take the old one's place, got %s" % [Run.items])
+	Run.items.assign([0, 0, 0])
+	_check(Wares.in_the_way(smoke).is_empty(), "an empty bag has room")
+	Run.spells.assign([0, 1, 2, 3])
+	_check(Wares.in_the_way({"kind": "spell", "id": 7}).size() == Run.MAX_SPELLS and 7 in Wares.choices("spell"), "someone with every spell slot full can still swap one")
+	Wares.give({"kind": "spell", "id": 7}, {"kind": "spell", "id": 1})
+	_check(Run.spells == [0, 7, 2, 3], "the new spell should replace the one let go, got %s" % [Run.spells])
 	Run.charms.assign(Roster.CHARMS.keys().slice(0, Run.MAX_CHARMS))
-	Run.items.assign([Run.MAX_ITEMS, Run.MAX_ITEMS, Run.MAX_ITEMS])
-	_check(Wares.rewards("elite").map(func(ware: Dictionary) -> String: return ware["kind"]) == ["gold"], "someone with everything can only take gold")
-	_check(Shop.new().wares.size() == 1, "and a shop only has stardust left for them")
+	_check(Wares.rewards("mini").size() == 3 and Wares.choices("charm").is_empty() and Shop.new().wares.size() == 5, "someone with every charm slot full should still get other things")
+	# The next world has a new map, and everything carried comes along.
+	var carried := [Run.gold, Run.spells.duplicate(), Run.charms.duplicate(), Run.hp]
+	var old_map := Run.stops
+	Run.enter_world(2)
+	_check(Run.world == 2 and Run.stops != old_map and Run.at == 0 and carried == [Run.gold, Run.spells, Run.charms, Run.hp], "a new world shouldn't end the run")
 
 	Run.start(5)
 	Run.walk_to(1)
@@ -231,10 +276,10 @@ func _check_wares() -> void:
 	_check(not shop.reroll() and shop.rerolls == 0 and before == [Run.gold, Run.items, Run.spells, Run.charms, Run.charge], "being too poor should change nothing")
 	Run.gold = shop.wares[2]["price"]
 	shop.buy(2)
-	_check(Run.gold == 0 and Run.spells.size() == 4 and shop.wares[2]["sold"], "buying should cost gold and give the spell")
+	_check(Run.gold == 0 and Run.spells.size() == 2 and shop.wares[2]["sold"], "buying should cost gold and give the spell")
 	Run.gold = 500
 	shop.buy(2)
-	_check(Run.gold == 500 and Run.spells.size() == 4, "nothing can be bought twice")
+	_check(Run.gold == 500 and Run.spells.size() == 2, "nothing can be bought twice")
 	Run.charge = 1.0
 	shop.buy(4)
 	_check(Run.gold == 500, "a full star shouldn't take stardust")
@@ -254,11 +299,11 @@ func _check_saving() -> void:
 	Run.save_run()
 	Run.live = false
 	Run.start(10)
-	_check(Run.gold == 0 and Run.spells == [0, 1, 2] and Run.charms.is_empty(), "a new run should start without gold or finds")
-	_check(Run.load_run() and Run.gold == 77 and Run.spells == [0, 1, 2, 6] and Run.charms == ["quill"] and Run.items[2] == 2 and Run.at == 2, "a saved run should come back whole")
+	_check(Run.gold == 0 and Run.spells == [0] and Run.charms.is_empty(), "a new run should start without gold or finds")
+	_check(Run.load_run() and Run.gold == 77 and Run.spells == [0, 6] and Run.charms == ["quill"] and Run.items == [1, 1, 1] and Run.at == 2 and Run.world == 1, "a saved run should come back whole")
 	_check(Shop.new().wares == shop.wares, "loading shouldn't change a shop")
 	var file := FileAccess.open(Run.path, FileAccess.WRITE)
-	file.store_var({"version": 1, "hp": 10})
+	file.store_var({"version": Run.VERSION - 1, "hp": 10})
 	file.close()
 	_check(not Run.load_run(), "a save from an older version should be ignored")
 	DirAccess.remove_absolute(Run.path)
@@ -272,6 +317,8 @@ func _check_rewards() -> void:
 		Run.walk_to(1)
 		Run.fight = ["slime"]
 		Run.fight_kind = kind
+		if kind == "elite":
+			Run.spells.append(1)
 		Run.hp = 33
 		Run.mana = 12
 		var battle: Battle = load("res://scenes/battle.tscn").instantiate()
@@ -288,7 +335,7 @@ func _check_rewards() -> void:
 		_check(gold >= least and str(gold) in box._text.text, "%s should pay at least %d gold, got %d" % [kind, least, gold])
 		_check(Run.hp == 33 and Run.mana == 15, "winning shouldn't heal, got %d HP and %d MP" % [Run.hp, Run.mana])
 		var card: WareCard = box.cards.get_child(1)
-		_check(box.cards.get_child_count() == 3 and not box.buttons.visible, "a win should offer three cards")
+		_check(box.cards.get_child_count() == 3 and (kind == "elite" or card.ware["kind"] == "spell"), "a win should offer three cards, and the first one spells")
 		_check(card.size.y >= card.get_child(0).get_combined_minimum_size().y and box._panel.size.y < 234, "a card's words should fit")
 		var had := [Run.gold, Run.hp, Run.items.duplicate(), Run.spells.size(), Run.charms.size()]
 		await _tap(card.get_global_rect().get_center())
@@ -302,7 +349,7 @@ func _check_rewards() -> void:
 	Run.fight = ["mossling", "slime"]
 	Run.fight_kind = "battle"
 	Run.charms.assign(["oak", "briar", "quill", "ember", "star"])
-	Run.spells.append_array([3, 8])
+	Run.spells.append_array([1, 3, 8])
 	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
 	add_child(battle)
 	await battle.player_turn
@@ -336,10 +383,19 @@ func _check_rewards() -> void:
 
 func _check_shop_screen() -> void:
 	get_window().size = SAFE_SCREEN
-	Run.start(3)
+	# Find a shop that has one of the rare charms.
+	var map_seed := 0
+	while true:
+		map_seed += 1
+		Run.start(map_seed)
+		Run.charms.assign(["oak", "root"])
+		Run.at = Run.here()["next"][0]
+		if Shop.new().wares[3]["kind"] == "charm":
+			break
+	Run.at = 0
 	Run.stops[Run.here()["next"][0]]["kind"] = "shop"
 	Run.stops[Run.here()["next"][0]]["group"] = []
-	Run.charms.assign(["oak", "root"])
+	Run.items.assign([2, 1, 0])
 	Run.gold = 245
 	var map: MapScreen = load("res://scenes/map.tscn").instantiate()
 	add_child(map)
@@ -363,6 +419,13 @@ func _check_shop_screen() -> void:
 	await _tap(box.cards.get_child(3).get_global_rect().get_center())
 	_check(Run.charms.size() == 3 and Run.gold == 200 - Roster.CHARM_PRICE and box.cards.get_child(3).disabled, "tapping a card should buy it")
 	_check(map._gold.text == str(Run.gold) and map._charms.get_child_count() == 3, "the map should show what's left and what's new")
+	# The bag is full, so buying an item asks what to leave behind first.
+	await get_tree().process_frame
+	await _tap(box.cards.get_child(0).get_global_rect().get_center())
+	_check(box._title.text == "Your bag is full" and box.cards.get_child_count() == 2 and Run.gold == 200 - Roster.CHARM_PRICE, "a full bag should ask before you pay")
+	await get_tree().process_frame
+	await _tap(box.buttons.get_child(0).get_global_rect().get_center())
+	_check(box._title.text == "The wandering merchant" and Run.items == [2, 1, 0] and Run.gold == 200 - Roster.CHARM_PRICE, "keeping everything should cost nothing")
 	await get_tree().process_frame
 	await _tap(box.buttons.get_child(0).get_global_rect().get_center())
 	_check(Run.gold == 200 - Roster.CHARM_PRICE - Shop.REROLL_PRICE and not box.cards.get_child(0).ware.has("sold"), "new wares should cost gold")
@@ -403,8 +466,8 @@ func _play_journey() -> void:
 			elif not scene.busy and Run.active:
 				Run.hp = Roster.HERO["hp"]
 				var ways: Array = scene.choices()
-				var shops := ways.filter(func(id: int) -> bool: return Run.stops[id]["kind"] == "shop")
-				scene.travel(ways.pick_random() if shops.is_empty() else shops[0])
+				var shops := ways.filter(func(id: int) -> bool: return Run.stops.any(func(stop: Dictionary) -> bool: return stop["kind"] == "shop" and stop["col"] > RunMap.MINI_COL and _leads_to(Run.stops, id, stop["id"])))
+				scene.travel(ways.pick_random() if shops.is_empty() else shops.pick_random())
 		elif scene is Battle and scene.is_node_ready():
 			var box: ChoiceBox = scene._hud.choice_box
 			if box.visible:
@@ -423,7 +486,7 @@ func _play_journey() -> void:
 				scene.attack()
 	_check(not Run.active and Run.here()["kind"] == "boss", "the run should reach the boss and end, stopped at %s" % Run.here())
 	_check(not FileAccess.file_exists(Run.path), "a finished run shouldn't be saved")
-	_check(most_gold > 40 and seen.has("Victory!") and seen.has("The wandering merchant") and seen.has("The forest is safe!"), "the run should have rewards, a shop and an ending, saw %s" % [seen.keys()])
+	_check(most_gold > 40 and seen.has("Victory!") and seen.has("The wandering merchant") and seen.has("The Old Forest is safe!"), "the run should have rewards, a shop and an ending, saw %s" % [seen.keys()])
 	Run.live = false
 	print("Journey: checked, with %s" % ", ".join(seen.keys()))
 
@@ -443,7 +506,8 @@ func _check_battle_taps() -> void:
 	var menu := battle._hud.menu
 	await _tap(menu.get_child(1).get_global_rect().get_center())
 	_check(menu.get_child(0).text.begins_with("Fire Bolt"), "Spells should list the spells")
-	await _tap(menu.get_child(3).get_global_rect().get_center())
+	_check(menu.get_child(1).disabled and menu.get_child(1).text == "Empty", "a wizard with one spell should see room for more")
+	await _tap(menu.get_child(Run.MAX_SPELLS).get_global_rect().get_center())
 	await _tap(menu.get_child(3).get_global_rect().get_center())
 	var box := battle._hud.wish_box
 	_check(box.visible and box.input.is_editing(), "Wish should open the box, ready to type")
@@ -482,6 +546,7 @@ func _play_runs(style: String) -> void:
 	var hp_at_boss := 0
 	var earned := 0
 	var finds := {}
+	var bosses := {}
 	for run in range(_first_run, _first_run + _runs):
 		seed(run)
 		Run.start(run)
@@ -492,8 +557,12 @@ func _play_runs(style: String) -> void:
 			var way: int = ways.pick_random()
 			if style == "clever":
 				for id: int in ways:
-					if Run.stops[id]["kind"] == ("camp" if Run.hp < 38 else ("shop" if Run.gold >= 40 else "loot")):
+					if Run.stops[id]["kind"] == ("camp" if Run.hp < 38 else "loot"):
 						way = id
+				if Run.gold >= 45 and Run.hp >= 30:
+					for id: int in ways:
+						if Run.stops.any(func(stop: Dictionary) -> bool: return stop["kind"] == "shop" and _leads_to(Run.stops, id, stop["id"])):
+							way = id
 			Run.walk_to(way)
 			var stop := Run.here()
 			match stop["kind"]:
@@ -503,7 +572,7 @@ func _play_runs(style: String) -> void:
 					else:
 						Run.gain_mana(MapScreen.CAMP_MANA)
 				"loot":
-					Run.gain_item()
+					_take(Wares.any_item(), style == "clever")
 				"shop":
 					_go_shopping(style == "clever", finds)
 				"event":
@@ -538,6 +607,10 @@ func _play_runs(style: String) -> void:
 			if stop["kind"] == "boss":
 				boss_wishes += Run.used_wishes.size() - before
 				wins += int(result[1])
+				var name: String = stop["group"][0]
+				var score: Array = bosses.get_or_add(name, [0, 0])
+				score[0] += int(result[1])
+				score[1] += 1
 			if not result[1]:
 				lost_at[stop["kind"]] = lost_at.get(stop["kind"], 0) + 1
 			var box := battle._hud.choice_box
@@ -546,16 +619,33 @@ func _play_runs(style: String) -> void:
 				_check(Run.hp == battle.hero.hp and Run.mana == battle.mana, "winning shouldn't give back health or mana")
 				var wares := box.cards.get_children().map(func(card: WareCard) -> Dictionary: return card.ware)
 				var picked := _choose(wares, style == "clever")
-				finds[wares[picked]["kind"]] = finds.get(wares[picked]["kind"], 0) + 1
-				box.cards.get_child(picked).pressed.emit()
+				if _take(wares[picked], style == "clever"):
+					finds[wares[picked]["kind"]] = finds.get(wares[picked]["kind"], 0) + 1
+				_check(Run.item_count() <= Run.MAX_ITEMS and Run.spells.size() <= Run.MAX_SPELLS, "nobody should carry more than fits")
+				box.buttons.get_child(0).pressed.emit()
 			else:
 				box.buttons.get_child(0).pressed.emit()
 			await get_tree().process_frame
 			battle.queue_free()
 			await get_tree().process_frame
-	var bosses: int = maxi(wins + int(lost_at.get("boss", 0)), 1)
-	print("%s player won %d of %d runs. Lost to: %s. %.1f battles a run, %.1f turns each, about %.0f minutes of battle. Most wishes in a battle: %d, against the boss: %.1f. HP at the boss: %d. Gold a run: %d. Took or bought: %s" % [
-		style.capitalize(), wins, _runs, lost_at, fights / float(_runs), turns / float(fights), frames * 4 / 60.0 / 60.0 / _runs, most_wishes, boss_wishes / float(bosses), hp_at_boss / bosses, earned / _runs, finds])
+	var boss_fights: int = maxi(wins + int(lost_at.get("boss", 0)), 1)
+	print("%s player won %d of %d runs. Lost to: %s. %.1f battles a run, %.1f turns each, about %.0f minutes of battle. Most wishes in a battle: %d, against the boss: %.1f. HP at the boss: %d. Gold a run: %d. Took or bought: %s. Bosses beaten: %s" % [
+		style.capitalize(), wins, _runs, lost_at, fights / float(_runs), turns / float(fights), frames * 4 / 60.0 / 60.0 / _runs, most_wishes, boss_wishes / float(boss_fights), hp_at_boss / boss_fights, earned / _runs, finds, bosses])
+
+
+## Takes something, making room for it if that's worth it. Returns whether it was.
+func _take(ware: Dictionary, clever: bool) -> bool:
+	var held := Wares.in_the_way(ware)
+	var left_behind := {}
+	if not held.is_empty():
+		held.shuffle()
+		if clever and ware["kind"] == "item":
+			held = held.filter(func(old: Dictionary) -> bool: return ware["id"] == 0 and old["id"] != 0)
+		if held.is_empty() or (not clever and randf() < 0.5) or (clever and ware["kind"] == "spell"):
+			return false
+		left_behind = held[0]
+	Wares.give(ware, left_behind)
+	return true
 
 
 ## Picks a reward: what helps most right now, or anything at all unless badly hurt.
@@ -566,16 +656,16 @@ func _choose(wares: Array, clever: bool) -> int:
 				return i
 		return randi() % wares.size()
 	var worth := wares.map(func(ware: Dictionary) -> int:
-		if ware["kind"] == "item" and ware["id"] is int and ware["id"] == 0 and Run.items[0] < 2:
-			return 8
-		return {"heal": 9 if Run.hp < 36 else 0, "charm": 7, "spell": 6, "item": 4, "gold": 5, "wish": 3}[ware["kind"]])
+		if ware["kind"] == "item":
+			return 0 if Run.item_count() >= Run.MAX_ITEMS and ware["id"] != 0 else (8 if ware["id"] == 0 and Run.items[0] < 2 else 4)
+		return {"heal": 9 if Run.hp < 36 else 0, "charm": 7, "spell": 7 if Run.spells.size() < Run.MAX_SPELLS else 0, "gold": 5, "wish": 3}[ware["kind"]])
 	return worth.find(worth.max())
 
 
 func _go_shopping(clever: bool, finds: Dictionary) -> void:
 	var shop := Shop.new()
 	for step in 8:
-		var open := shop.wares.filter(func(ware: Dictionary) -> bool: return not ware.has("sold") and ware["price"] <= Run.gold and not (ware["kind"] == "wish" and Run.charge > 0.75))
+		var open := shop.wares.filter(func(ware: Dictionary) -> bool: return shop.refusal(shop.wares.find(ware)) == "" and Wares.in_the_way(ware).is_empty() and not (ware["kind"] == "wish" and Run.charge > 0.75))
 		if open.is_empty():
 			if Run.gold < shop.reroll_price() + 25 or not shop.reroll():
 				return
@@ -602,6 +692,8 @@ func _take_turn(battle: Battle, wishes: Array, clever: bool) -> void:
 		battle.wish(wishes.pop_back())
 	elif clever and battle.mana >= 9 and _best_spell(battle.target) >= 0:
 		battle.cast(_best_spell(battle.target))
+	elif clever and battle.mana >= 16 and "fire" not in battle.target.resist:
+		battle.cast(Run.spells[0])
 	elif not clever and battle.mana >= 9 and randf() < 0.55:
 		battle.cast(Run.spells.pick_random())
 	elif battle.mana < 5 and battle.items[1] > 0:
@@ -696,7 +788,12 @@ func _tap(at: Vector2) -> void:
 
 
 func _take_shots(folder: String, part: int) -> void:
-	Run.start([3, 11, 25, 40][part])
+	# A map for each boss this build has.
+	var map_seed: int = [3, 11, 25, 40][part]
+	Run.start(map_seed)
+	while part > 0 and Run.boss() != ["", "warchief", "widow", "treant"][part] and map_seed < 90:
+		map_seed += 1
+		Run.start(map_seed)
 	if part > 0:
 		while Run.here()["col"] < [0, 2, 5, 7][part]:
 			Run.walk_to(Run.here()["next"].filter(func(id: int) -> bool: return Run.stops[id]["kind"] != "blocked")[0])
@@ -712,8 +809,8 @@ func _take_shots(folder: String, part: int) -> void:
 	map.queue_free()
 	if part < 2:
 		await _shop_shots(folder, part)
-	Run.fight = [["wolf"], ["boar", "goblin"], ["slime", "mossling"], ["treant", "slime"]][part]
-	Run.fight_kind = "battle"
+	Run.fight = [["weaver", "mossling"], ["warchief", "goblin"], ["widow", "weaver"], ["treant", "slime"]][part]
+	Run.fight_kind = "battle" if part == 0 else "boss"
 	Run.charge = 1.0
 	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
 	add_child(battle)
@@ -721,6 +818,11 @@ func _take_shots(folder: String, part: int) -> void:
 	for foe in battle.enemies:
 		foe.max_hp = 900
 		foe.hp = 900
+	await _shot(folder, "battle%d" % part, 0.2)
+	battle._hud.show_menu("items")
+	await _shot(folder, "items%d" % part, 0.2)
+	battle.enemies[0].act("attack")
+	await _shot(folder, "attack%d" % part, 0.33)
 	battle.wish(["ray gun", "minotaur", "excalibur", "kraken"][part])
 	await _shot(folder, "wish%d" % part, [1.62, 2.65, 1.78, 1.6][part])
 
@@ -740,7 +842,7 @@ func _shop_shots(folder: String, part: int) -> void:
 	map.travel(1)
 	await _shot(folder, "shop%d" % part, 1.5)
 	map.queue_free()
-	Run.spells.append_array([3, 6])
+	Run.spells.append_array([1, 3, 6])
 	Run.fight = ["mossling"]
 	Run.fight_kind = "elite"
 	var battle: Battle = load("res://scenes/battle.tscn").instantiate()

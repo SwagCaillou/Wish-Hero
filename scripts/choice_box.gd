@@ -76,6 +76,20 @@ func ask(title: String, text: String, choices: Array, wares: Array = []) -> int:
 	return await picked
 
 
+## Asks what to leave behind when there's no room for a ware. Returns that, or {}
+## when there's room, or null when the player would rather keep everything.
+func make_room(ware: Dictionary) -> Variant:
+	var held := Wares.in_the_way(ware)
+	if held.is_empty():
+		return {}
+	var picked: int
+	if ware["kind"] == "spell":
+		picked = await ask("You know %d spells" % held.size(), "That's all you can hold. Which one will you let go of to learn %s?" % Wares.title(ware), ["Keep them all"], held)
+	else:
+		picked = await ask("Your bag is full", "It holds %d items. What will you leave behind for the %s?" % [Run.MAX_ITEMS, Wares.title(ware)], ["Keep them all"], held)
+	return held[picked] if picked < held.size() else null
+
+
 func _pick(index: int) -> void:
 	hide()
 	Sounds.play("tap")

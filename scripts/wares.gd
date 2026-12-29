@@ -7,43 +7,63 @@ extends RefCounted
 const ICONS := "res://assets/wares/"
 
 
-## Three different things to choose from after a win.
+## Three different things to choose from after a win. The first win of a run always
+## offers spells, because the wizard starts with only one.
 static func rewards(fight_kind: String) -> Array:
-	var odds: Dictionary = Roster.REWARDS[fight_kind].duplicate()
+	if Run.spells.size() <= Roster.FIRST_SPELLS.size():
+		var spells := choices("spell")
+		spells.shuffle()
+		return spells.slice(0, 3).map(func(id: int) -> Dictionary: return {"kind": "spell", "id": id})
+	var odds := Roster.REWARDS.duplicate()
+	if Run.hp >= Roster.HERO["hp"]:
+		odds.erase("heal")
 	var found := []
-	while found.size() < 3 and not odds.is_empty():
+	if randf() < Roster.CHARM_CHANCE[fight_kind] and not choices("charm").is_empty():
+		found.append({"kind": "charm", "id": choices("charm").pick_random()})
+	while found.size() < 3:
 		var kind := _roll(odds)
 		odds.erase(kind)
-		var ware := {}
 		match kind:
 			"gold":
-				ware = {"kind": "gold", "amount": Roster.PURSE[fight_kind]}
+				found.append({"kind": "gold", "amount": Roster.PURSE[fight_kind]})
 			"heal":
-				if Run.hp < Roster.HERO["hp"]:
-					ware = {"kind": "heal", "amount": Roster.HERBS}
+				found.append({"kind": "heal", "amount": Roster.HERBS})
 			_:
-				var ids := choices(kind)
-				if not ids.is_empty():
-					ware = {"kind": kind, "id": ids.pick_random()}
-		if not ware.is_empty():
-			found.append(ware)
+				found.append({"kind": kind, "id": choices(kind).pick_random()})
 	return found
 
 
-## Which items, spells or charms the wizard has room for and doesn't have yet.
+## Which items, spells or charms could be offered: spells and charms only if the
+## wizard doesn't have them yet.
 static func choices(kind: String) -> Array:
 	match kind:
 		"item":
-			return range(Roster.ITEMS.size()).filter(func(i: int) -> bool: return Run.items[i] < Run.MAX_ITEMS)
+			return range(Roster.ITEMS.size())
 		"spell":
-			return range(Roster.SPELLS.size()).filter(func(i: int) -> bool: return i not in Run.spells) if Run.spells.size() < Run.MAX_SPELLS else []
+			return range(Roster.SPELLS.size()).filter(func(i: int) -> bool: return i not in Run.spells)
 		"charm":
 			return Roster.CHARMS.keys().filter(func(id: String) -> bool: return id not in Run.charms) if Run.charms.size() < Run.MAX_CHARMS else []
 	return []
 
 
-## Hands a ware to the wizard. Returns a sentence about it.
-static func give(ware: Dictionary) -> String:
+## A random item, potions most often.
+static func any_item() -> Dictionary:
+	return {"kind": "item", "id": [0, 0, 1, 2].pick_random()}
+
+
+## What the wizard would have to leave behind, one of these, to take a ware. Empty
+## when there's still room.
+static func in_the_way(ware: Dictionary) -> Array:
+	if ware["kind"] == "item" and Run.item_count() >= Run.MAX_ITEMS:
+		return range(Run.items.size()).filter(func(i: int) -> bool: return Run.items[i] > 0).map(func(i: int) -> Dictionary: return {"kind": "item", "id": i})
+	if ware["kind"] == "spell" and Run.spells.size() >= Run.MAX_SPELLS:
+		return Run.spells.map(func(i: int) -> Dictionary: return {"kind": "spell", "id": i})
+	return []
+
+
+## Hands a ware to the wizard, who leaves another one behind if there's no room.
+## Returns a sentence about it.
+static func give(ware: Dictionary, left_behind := {}) -> String:
 	match ware["kind"]:
 		"gold":
 			Run.gold += ware["amount"]
@@ -52,12 +72,18 @@ static func give(ware: Dictionary) -> String:
 			return "The herbs ease the pain: +%d HP." % Run.heal(ware["amount"])
 		"wish":
 			Run.charge = minf(Run.charge + ware["amount"], 1.0)
-			return "The dust sinks into your star."
+			return "The dust swirls into your book. Your wish grows."
 		"item":
-			return "You pack away a %s." % Run.gain_item(ware["id"])
+			if not left_behind.is_empty():
+				Run.items[left_behind["id"]] -= 1
+			Run.items[ware["id"]] += 1
+			return "You pack away a %s." % title(ware)
 		"spell":
-			Run.spells.append(ware["id"])
-			return "You learned %s!" % title(ware)
+			if left_behind.is_empty():
+				Run.spells.append(ware["id"])
+				return "You learned %s!" % title(ware)
+			Run.spells[Run.spells.find(left_behind["id"])] = ware["id"]
+			return "You learned %s, and let go of %s." % [title(ware), title(left_behind)]
 		"charm":
 			Run.charms.append(ware["id"])
 			return "The %s is yours." % title(ware)
@@ -75,11 +101,9 @@ static func title(ware: Dictionary) -> String:
 	return {"gold": "Heavy Purse", "heal": "Healing Herbs", "wish": "Stardust"}[ware["kind"]]
 
 
-## The small words beside the picture.
+## The small word beside the picture.
 static func label(ware: Dictionary) -> String:
-	if ware["kind"] == "spell":
-		return "Spell"
-	return {"item": "Item", "charm": "Charm"}.get(ware["kind"], "")
+	return {"item": "Item", "spell": "Spell", "charm": "Charm"}.get(ware["kind"], "")
 
 
 static func say(ware: Dictionary) -> String:

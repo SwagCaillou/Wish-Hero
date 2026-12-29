@@ -1,7 +1,7 @@
 class_name WishOrb
 extends BaseButton
-## The big star on the map. Its ring fills with the wish bar, and it glows once
-## there's enough for a wish.
+## The wish book on the map. The ring around it fills with the wish bar, and it
+## glows once there's enough for a wish.
 
 const RADIUS := 19.0
 const SEGMENTS := 60
@@ -40,13 +40,10 @@ func _draw() -> void:
 		draw_rect(Rect2((middle + way * RADIUS - Vector2.ONE).round(), Vector2(3, 3)), Color("ffcf48") if lit else Color("33284a"))
 		if lit:
 			draw_rect(Rect2((middle + way * (RADIUS + 1)).round(), Vector2.ONE), Color("fff2a8"))
+	WishArt.draw(self, middle, is_ready, _time)
 	if is_ready:
 		for i in 5:
-			var twinkle := sin(_time * 3.0 + i * 1.9)
-			if twinkle > 0.2:
-				var at := (middle + Vector2.from_angle(i * 1.26 + 0.4) * (27 + i % 2 * 4)).round()
-				draw_rect(Rect2(at - Vector2(1, 0), Vector2(3, 1)), Color(1, 0.95, 0.6, twinkle))
-				draw_rect(Rect2(at - Vector2(0, 1), Vector2(1, 3)), Color(1, 1, 1, twinkle))
+			WishArt.sparkle(self, middle + Vector2.from_angle(i * 1.26 + 0.4) * (27 + i % 2 * 4), 2 + i % 2, sin(_time * 3.0 + i * 1.9))
 	var font := get_theme_default_font()
 	var width := font.get_string_size("Wish", HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 	var left := roundf(middle.x - width / 2)

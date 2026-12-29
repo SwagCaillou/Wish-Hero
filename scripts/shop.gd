@@ -14,17 +14,27 @@ func _init() -> void:
 	_restock()
 
 
-## Buys a ware. Returns what to say, and changes nothing if it can't be bought.
-func buy(index: int) -> String:
+## Why the wizard can't buy a ware, or "" when they can.
+func refusal(index: int) -> String:
 	var ware: Dictionary = wares[index]
 	if ware.get("sold", false):
 		return "That one is already yours."
 	if ware["kind"] == "wish" and Run.charge >= 1.0:
-		return "Your star is already full."
-	if not Run.pay(ware["price"]):
+		return "Your wish is already full."
+	if Run.gold < ware["price"]:
 		return "You can't afford that."
-	ware["sold"] = true
-	return Wares.give(ware)
+	return ""
+
+
+## Buys a ware and returns what to say. `left_behind` is what makes room for it (see
+## Wares.in_the_way). Changes nothing if it can't be bought.
+func buy(index: int, left_behind := {}) -> String:
+	var why_not := refusal(index)
+	if why_not != "":
+		return why_not
+	Run.pay(wares[index]["price"])
+	wares[index]["sold"] = true
+	return Wares.give(wares[index], left_behind)
 
 
 func reroll_price() -> int:
@@ -41,17 +51,17 @@ func reroll() -> bool:
 	return true
 
 
-## The same shop always has the same wares, even after closing the game.
+## Two items, a spell, stardust, and either a rare charm or a second spell. The same
+## shop always has the same wares, even after closing the game.
 func _restock() -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([Run.map_seed, Run.at, rerolls])
+	rng.seed = hash([Run.map_seed, Run.world, Run.at, rerolls])
+	var prices := {"spell": Roster.SPELL_PRICE, "charm": Roster.CHARM_PRICE}
+	var rare := "charm" if rng.randf() < Roster.CHARM_CHANCE["shop"] and not Wares.choices("charm").is_empty() else "spell"
 	wares.clear()
-	for kind: String in ["item", "item", "spell", "charm"]:
+	for kind: String in ["item", "item", "spell", rare]:
 		var ids := Wares.choices(kind).filter(func(id: Variant) -> bool:
 			return not wares.any(func(ware: Dictionary) -> bool: return ware["kind"] == kind and ware["id"] == id))
-		if ids.is_empty():
-			continue
 		var id: Variant = ids[rng.randi() % ids.size()]
-		var price: int = Roster.ITEMS[id]["price"] if kind == "item" else {"spell": Roster.SPELL_PRICE, "charm": Roster.CHARM_PRICE}[kind]
-		wares.append({"kind": kind, "id": id, "price": price})
+		wares.append({"kind": kind, "id": id, "price": Roster.ITEMS[id]["price"] if kind == "item" else prices[kind]})
 	wares.append({"kind": "wish", "amount": Roster.STARDUST, "price": Roster.STARDUST_PRICE})

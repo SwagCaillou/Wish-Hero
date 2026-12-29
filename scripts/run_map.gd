@@ -14,12 +14,15 @@ const BOSS_COL := 9
 const KINDS := {
 	1: {"battle": 4, "event": 1},
 	2: {"battle": 3, "event": 2, "loot": 1},
-	3: {"battle": 2, "camp": 2, "elite": 2, "event": 1, "shop": 1},
-	5: {"battle": 4, "event": 2, "shop": 1},
-	6: {"battle": 2, "event": 2, "camp": 1, "elite": 1, "loot": 1, "shop": 1},
+	3: {"battle": 2, "camp": 2, "elite": 2, "event": 1},
+	5: {"battle": 4, "event": 2},
+	6: {"battle": 2, "event": 2, "camp": 1, "elite": 1, "loot": 1},
 	7: {"battle": 2, "elite": 2, "event": 1, "loot": 1},
-	8: {"camp": 3, "loot": 1, "shop": 2},
+	8: {"camp": 3, "loot": 1},
 }
+## Shops are rare. There's one after the mini boss, and this is the chance of another
+## before it.
+const EARLY_SHOP := 0.25
 const FLYING := [
 	"wings", "teleport", "portal", "door", "eagle", "griffin", "raven", "owl", "thunderbird", "wyvern", "unicorn", "djinn", "speed", "bats",
 ]
@@ -44,6 +47,7 @@ static func generate(map_seed: int) -> Array:
 		stops[id]["next"].append(boss)
 	_choose_kinds(stops, rng)
 	_block_paths(stops, rng)
+	_place_shops(stops, rng)
 	for stop: Dictionary in stops:
 		stop["group"] = Roster.pick_group(stop["kind"], stop["col"], rng)
 	return stops
@@ -118,13 +122,6 @@ static func _choose_kinds(stops: Array, rng: RandomNumberGenerator) -> void:
 	var rests := stops.filter(func(stop: Dictionary) -> bool: return stop["col"] == REST_COL)
 	if rests.all(func(stop: Dictionary) -> bool: return stop["kind"] != "camp"):
 		rests[rng.randi() % rests.size()]["kind"] = "camp"
-	# And always a shop somewhere after the mini boss, but never instead of the only campfire.
-	if not stops.any(func(stop: Dictionary) -> bool: return stop["kind"] == "shop" and stop["col"] > MINI_COL):
-		var camps := rests.filter(func(stop: Dictionary) -> bool: return stop["kind"] == "camp")
-		var spots := rests.filter(func(stop: Dictionary) -> bool: return stop["kind"] != "camp" or camps.size() > 1)
-		if spots.is_empty():
-			spots = stops.filter(func(stop: Dictionary) -> bool: return stop["col"] == REST_COL - 1)
-		spots[rng.randi() % spots.size()]["kind"] = "shop"
 
 
 ## Grows an ancient tree across one or two paths, only where everyone who meets
@@ -135,6 +132,23 @@ static func _block_paths(stops: Array, rng: RandomNumberGenerator) -> void:
 		if columns[0] == 2 and rng.randf() < 0.4:
 			continue
 		var choices := stops.filter(func(stop: Dictionary) -> bool:
-			return stop["col"] in columns and stop["kind"] != "shop" and came_from(stops, stop["id"]).all(func(other: Dictionary) -> bool: return other["next"].size() > 1))
+			return stop["col"] in columns and came_from(stops, stop["id"]).all(func(other: Dictionary) -> bool: return other["next"].size() > 1))
 		if not choices.is_empty():
 			choices[rng.randi() % choices.size()]["kind"] = "blocked"
+
+
+## Puts shops where the wizard can get to without clearing a tree, and never instead
+## of the only campfire before the boss.
+static func _place_shops(stops: Array, rng: RandomNumberGenerator) -> void:
+	var open := [0]
+	for id: int in open:  # Grows while it's being read.
+		for next: int in stops[id]["next"]:
+			if next not in open and stops[next]["kind"] != "blocked":
+				open.append(next)
+	var last_camps := stops.filter(func(stop: Dictionary) -> bool: return stop["col"] == REST_COL and stop["kind"] == "camp")
+	for part: Array in [[MINI_COL + 2, REST_COL, 1.0], [2, MINI_COL - 1, EARLY_SHOP]]:
+		if rng.randf() >= part[2]:
+			continue
+		var spots := stops.filter(func(stop: Dictionary) -> bool:
+			return stop["id"] in open and stop["col"] >= part[0] and stop["col"] <= part[1] and not (last_camps.size() == 1 and stop == last_camps[0]))
+		spots[rng.randi() % spots.size()]["kind"] = "shop"

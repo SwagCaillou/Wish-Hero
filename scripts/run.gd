@@ -1,12 +1,15 @@
 extends Node
-## One run through a world: what the wizard carries, the map, and where they are.
-## It's saved after every stop, so closing the game never loses a run.
+## One run: what the wizard carries, which world they're in, that world's map, and
+## where they are on it. A run goes through one world after another, and everything
+## the wizard carries comes along. It's saved after every stop, so closing the game
+## never loses a run.
 
 ## Raise this whenever what's saved changes. Older saves are then ignored.
-const VERSION := 2
+const VERSION := 3
 const MAX_MANA := Roster.MAX_MANA
+## How many single-use items fit in the bag, whatever they are.
 const MAX_ITEMS := 3
-const MAX_SPELLS := 5
+const MAX_SPELLS := 4
 const MAX_CHARMS := 5
 
 ## Tests use another file, so they never touch a real run.
@@ -16,6 +19,7 @@ var hp := 0
 var mana := 0
 var charge := 0.0
 var gold := 0
+## How many of each of Roster.ITEMS.
 var items: Array[int] = []
 ## Known spells, as places in Roster.SPELLS.
 var spells: Array[int] = []
@@ -23,7 +27,9 @@ var spells: Array[int] = []
 var charms: Array[String] = []
 ## Wishes already granted this run, by id.
 var used_wishes: Array[String] = []
-## The map, made by RunMap. Each stop's id is its place in this list.
+## Which world this is, counting from 1.
+var world := 1
+## The world's map, made by RunMap. Each stop's id is its place in this list.
 var stops: Array = []
 ## Shops use this too, so leaving the game and coming back never changes their wares.
 var map_seed := 0
@@ -51,11 +57,26 @@ func start(new_seed := randi()) -> void:
 	used_wishes.clear()
 	seen_events.clear()
 	map_seed = new_seed
-	stops = RunMap.generate(map_seed)
-	at = 0
-	walked.assign([0])
+	enter_world(1)
 	news = ""
 	save_run()
+
+
+## Starts a world's map from the beginning. What the wizard carries stays.
+func enter_world(number: int) -> void:
+	world = number
+	stops = RunMap.generate(map_seed + (world - 1) * 7919)
+	at = 0
+	walked.assign([0])
+
+
+## The id of the boss waiting at the end of this world.
+func boss() -> String:
+	return stops.back()["group"][0]
+
+
+func item_count() -> int:
+	return items.reduce(func(sum: int, n: int) -> int: return sum + n, 0)
 
 
 func here() -> Dictionary:
@@ -75,14 +96,6 @@ func heal(amount: int) -> int:
 
 func gain_mana(amount: int) -> void:
 	mana = clampi(mana + amount, 0, MAX_MANA)
-
-
-## Gives a random item and returns its name.
-func gain_item(index := -1) -> String:
-	if index < 0:
-		index = [0, 0, 1, 2].pick_random()
-	items[index] = mini(items[index] + 1, MAX_ITEMS)
-	return Roster.ITEMS[index]["title"]
 
 
 ## Adds up what the charms do in one way, such as "shield". 0 when none do.
@@ -118,9 +131,11 @@ func begin_fight(stop: Dictionary) -> void:
 
 ## Called when the player leaves a finished battle.
 func finish_fight(won: bool) -> void:
-	if not won or fight_kind == "boss":
+	if won and fight_kind == "boss" and world < Roster.WORLDS.size():
+		enter_world(world + 1)
+	elif not won or fight_kind == "boss":
 		end()
-	else:
+	if active:
 		save_run()
 	if live:
 		get_tree().change_scene_to_file("res://scenes/map.tscn" if active else "res://scenes/main.tscn")
@@ -139,7 +154,7 @@ func save_run() -> void:
 	if file:
 		file.store_var({
 			"version": VERSION, "hp": hp, "mana": mana, "charge": charge, "items": items, "used": used_wishes,
-			"gold": gold, "spells": spells, "charms": charms, "seed": map_seed,
+			"gold": gold, "spells": spells, "charms": charms, "seed": map_seed, "world": world,
 			"stops": stops, "at": at, "walked": walked, "events": seen_events, "news": news,
 		})
 
@@ -160,6 +175,7 @@ func load_run() -> bool:
 	spells.assign(data["spells"])
 	charms.assign(data["charms"])
 	map_seed = data["seed"]
+	world = data["world"]
 	used_wishes.assign(data["used"])
 	stops = data["stops"]
 	at = data["at"]

@@ -214,7 +214,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var at := _stage.to_local(event.position)
 	for foe in _alive():
-		var body := Rect2(foe.position + Vector2(-30, -foe.body_height * 2 - 10), Vector2(60, foe.body_height * 2 + 28))
+		var half := 46 if foe.data.get("big", false) else 30
+		var body := Rect2(foe.position + Vector2(-half, -foe.body_height * 2 - 10), Vector2(half * 2, foe.body_height * 2 + 28))
 		if body.has_point(at):
 			_aim(foe)
 			return
@@ -375,7 +376,7 @@ func _check_end() -> bool:
 	if not hero.alive():
 		await _hud.choice_box.ask("The run ends here", made + "\nYour discoveries are kept.", ["Continue"])
 	elif Run.fight_kind == "boss":
-		await _hud.choice_box.ask("The forest is safe!", made, ["Continue"])
+		await _hud.choice_box.ask("%s is safe!" % Roster.WORLDS[Run.world - 1], "You finished World %d%s\n%s" % [Run.world, "." if Run.world < Roster.WORLDS.size() else ". The road goes no further yet.", made], ["Continue"])
 	else:
 		await _give_rewards()
 	Run.finish_fight(hero.alive())
@@ -387,8 +388,15 @@ func _give_rewards() -> void:
 	var gold := Run.win_gold()
 	Sounds.play("coin")
 	var wares := Wares.rewards(Run.fight_kind)
-	var picked: int = await _hud.choice_box.ask("Victory!", "You find %d gold. Choose one more thing to take with you." % gold, [], wares)
-	Run.news = Wares.give(wares[picked])
+	var box := _hud.choice_box
+	while true:
+		var picked: int = await box.ask("Victory!", "You find %d gold. Choose one more thing to take with you." % gold, ["Take nothing"], wares)
+		if picked == wares.size():
+			return
+		var left_behind: Variant = await box.make_room(wares[picked])
+		if left_behind != null:
+			Run.news = Wares.give(wares[picked], left_behind)
+			return
 
 
 func _add_shield(amount: int) -> void:
@@ -542,6 +550,10 @@ func _layout() -> void:
 	var right := view.x - margin.x - 48 - maxi(3 - count, 0) * 22
 	for i in count:
 		_place(enemies[i], Vector2(right - (count - 1 - i) * gap, ground + (17 if i % 2 == 0 else 8)))
+	# A big boss stands at the back, with whoever came along in front of it.
+	if count == 2 and enemies[0].data.get("big", false):
+		_place(enemies[0], Vector2(right, ground + 10))
+		_place(enemies[1], Vector2(right - gap - 8, ground + 18))
 
 
 func _place(who: Fighter, at: Vector2) -> void:

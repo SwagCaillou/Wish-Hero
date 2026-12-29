@@ -88,21 +88,32 @@ func show_menu(which := "main") -> void:
 		"main":
 			_add_button("Attack", func() -> void: chosen.emit("attack", 0))
 			_add_button("Spells", show_menu.bind("spells"))
-			_add_button("Items", show_menu.bind("items"), _state["items"].any(func(n: int) -> bool: return n > 0))
+			_add_button("Items\n%d/%d" % [_carried().size(), Run.MAX_ITEMS], show_menu.bind("items"), not _carried().is_empty())
 			_add_button("", wish_box.open, _state["charge"] >= _state["wish_ready"], WishButton.new())
 		"spells":
 			for i: int in _state["spells"]:
 				var cost: int = _state["spells"][i]
 				_add_button("%s\n%d MP" % [Roster.SPELLS[i]["title"], cost], func() -> void: chosen.emit("spell", i), _state["mana"] >= cost)
+			for i in Run.MAX_SPELLS - _state["spells"].size():
+				_add_button("Empty", show_menu, false)
 			_add_button("Back", show_menu)
-			if _state["spells"].size() > 3:
-				# A narrow Back leaves room for the longest spell names on a phone.
-				menu.get_child(-1).size_flags_stretch_ratio = 0.57
 		"items":
-			for i in Roster.ITEMS.size():
-				var left: int = _state["items"][i]
-				_add_button("%s\nx%d" % [Roster.ITEMS[i]["title"], left], func() -> void: chosen.emit("item", i), left > 0)
+			for i in _carried():
+				_add_button(Roster.ITEMS[i]["title"], func() -> void: chosen.emit("item", i))
+			for i in Run.MAX_ITEMS - _carried().size():
+				_add_button("Empty", show_menu, false)
 			_add_button("Back", show_menu)
+	if which != "main":
+		menu.get_child(-1).size_flags_stretch_ratio = 0.6
+
+
+## Every single item in the bag, one after another.
+func _carried() -> Array:
+	var all := []
+	for i in Roster.ITEMS.size():
+		for n: int in _state["items"][i]:
+			all.append(i)
+	return all
 
 
 func hide_menu() -> void:

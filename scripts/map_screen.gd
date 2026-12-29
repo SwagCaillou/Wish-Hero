@@ -157,8 +157,9 @@ func _arrive(stop: Dictionary) -> void:
 				Sounds.play("arcane")
 		"loot":
 			Sounds.play("treasure")
-			var item := Run.gain_item()
-			await choice_box.ask("A hidden chest", "Inside, wrapped in cloth: %s." % item, ["Take it"])
+			var ware := Wares.any_item()
+			if await choice_box.ask("A hidden chest", "Inside, wrapped in cloth: %s." % Wares.title(ware), ["Take it", "Leave it"]) == 0:
+				await _receive(ware)
 		"event":
 			await _play_event()
 		"shop":
@@ -174,12 +175,24 @@ func _visit_shop() -> void:
 		var picked: int = await choice_box.ask("The wandering merchant", "%s\nYou have %d gold." % [words, Run.gold], ["New wares: %d" % shop.reroll_price(), "Leave"], shop.wares)
 		var before := Run.gold
 		if picked < shop.wares.size():
-			words = shop.buy(picked)
+			words = shop.refusal(picked)
+			if words == "":
+				var left_behind: Variant = await choice_box.make_room(shop.wares[picked])
+				words = "You keep what you have." if left_behind == null else shop.buy(picked, left_behind)
 		elif picked == shop.wares.size():
 			words = "The merchant pulls back another cloth." if shop.reroll() else "You can't afford that."
 		else:
 			return
 		Sounds.play("coin" if Run.gold < before else "refuse")
+
+
+## Gives an item, unless the bag is full and the player would rather keep what's in
+## it. Returns whether they took it.
+func _receive(ware: Dictionary) -> bool:
+	var left_behind: Variant = await choice_box.make_room(ware)
+	if left_behind != null:
+		Wares.give(ware, left_behind)
+	return left_behind != null
 
 
 func _play_event() -> void:
@@ -201,7 +214,9 @@ func _play_event() -> void:
 		Run.charge = minf(Run.charge + float(choice["charge"]), 1.0)
 		gains.append("Wish +%d%%" % int(float(choice["charge"]) * 100))
 	if choice.has("item"):
-		gains.append("+1 " + Run.gain_item(int(choice["item"])))
+		var ware := {"kind": "item", "id": int(choice["item"])} if int(choice["item"]) >= 0 else Wares.any_item()
+		if await _receive(ware):
+			gains.append("+1 " + Wares.title(ware))
 	refresh()
 	await choice_box.ask(event["title"], choice["say"] + ("\n" + ",  ".join(gains) if not gains.is_empty() else ""), ["Continue"])
 
@@ -287,7 +302,7 @@ func _clear_tree(id: int, answer: String, idea: Dictionary) -> void:
 	say(CLEARED[answer][1])
 	if answer == "wake":
 		Run.heal(18)
-		Run.gain_item(0)
+		await _receive({"kind": "item", "id": 0})
 	refresh()
 	if answer == "fly":
 		await _walk(Run.at, id)
@@ -342,7 +357,7 @@ func _build_strip() -> void:
 	_strip.add_child(row)
 	add_child(_strip)
 	var name_label := Label.new()
-	name_label.text = "World 1  The Old Forest"
+	name_label.text = "World %d  %s" % [Run.world, Roster.WORLDS[Run.world - 1]]
 	name_label.add_theme_color_override("font_color", Color("ffd83c"))
 	_title.add_child(name_label)
 	add_child(_title)
@@ -426,14 +441,19 @@ func _draw_boss(at: Vector2) -> void:
 	var old := _ground.get_node_or_null("Boss")
 	if old:
 		old.free()
+	var info: Dictionary = Roster.ENEMIES[Run.boss()].duplicate()
+	if info.has("map"):
+		info["art"] += "/map"
+		info["anims"] = {"idle": info["anims"]["idle"]}
+		info.merge(info["map"], true)
 	var boss := Fighter.new()
 	boss.name = "Boss"
-	boss.setup("treant", Roster.ENEMIES["treant"])
+	boss.setup(Run.boss(), info)
 	boss.is_hero = true  # No health bar on the map.
 	boss.position = at + Vector2(6, 38)
 	_ground.add_child(boss)
 	var label := Label.new()
-	label.text = "Old Bramble"
+	label.text = info["title"]
 	label.add_theme_color_override("font_color", Color("ffb09a"))
 	boss.add_child(label)
 	label.position = Vector2(-roundf(label.get_minimum_size().x / 2), 5)
