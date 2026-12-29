@@ -146,7 +146,7 @@ static func _place_shops(stops: Array, rng: RandomNumberGenerator) -> void:
 			if next not in open and stops[next]["kind"] != "blocked":
 				open.append(next)
 	var last_camps := stops.filter(func(stop: Dictionary) -> bool: return stop["col"] == REST_COL and stop["kind"] == "camp")
-	for part: Array in [[MINI_COL + 2, REST_COL, 1.0], [2, MINI_COL - 1, EARLY_SHOP]]:
+	for part: Array in [[MINI_COL + 2, REST_COL, 1.0], [MINI_COL - 1, MINI_COL - 1, EARLY_SHOP]]:
 		if rng.randf() >= part[2]:
 			continue
 		var spots := stops.filter(func(stop: Dictionary) -> bool:

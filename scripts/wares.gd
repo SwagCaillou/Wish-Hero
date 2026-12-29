@@ -55,7 +55,10 @@ static func any_item() -> Dictionary:
 ## when there's still room.
 static func in_the_way(ware: Dictionary) -> Array:
 	if ware["kind"] == "item" and Run.item_count() >= Run.MAX_ITEMS:
-		return range(Run.items.size()).filter(func(i: int) -> bool: return Run.items[i] > 0).map(func(i: int) -> Dictionary: return {"kind": "item", "id": i})
+		# Swapping an item for another of its kind only makes sense when there's nothing else.
+		var held := range(Run.items.size()).filter(func(i: int) -> bool: return Run.items[i] > 0)
+		var others := held.filter(func(i: int) -> bool: return i != ware["id"])
+		return (held if others.is_empty() else others).map(func(i: int) -> Dictionary: return {"kind": "item", "id": i})
 	if ware["kind"] == "spell" and Run.spells.size() >= Run.MAX_SPELLS:
 		return Run.spells.map(func(i: int) -> Dictionary: return {"kind": "spell", "id": i})
 	return []

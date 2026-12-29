@@ -15,7 +15,7 @@
 	"mage": {"art": "res://assets/summons/mage", "w": 175, "h": 144, "fx": 67, "fy": 140, "height": 86, "idle": 8, "attack": 12},
 	"serpent": {"art": "res://assets/summons/serpent", "w": 99, "h": 98, "fx": 42, "fy": 94, "height": 84, "idle": 4, "attack": 9},
 	"spider": {"art": "res://assets/summons/spider", "w": 134, "h": 80, "fx": 77, "fy": 76, "height": 54, "idle": 5, "attack": 9},
-	"treant": {"art": "res://assets/summons/treant", "w": 85, "h": 95, "fx": 40, "fy": 91, "height": 87, "idle": 5, "attack": 8},
+	"treant": {"art": "res://assets/summons/treant", "w": 132, "h": 104, "fx": 60, "fy": 98, "height": 87, "idle": 7, "attack": 13},
 	"mossling": {"art": "res://assets/summons/mossling", "w": 62, "h": 62, "fx": 29, "fy": 58, "height": 46, "idle": 5, "attack": 8},
 	"slime": {"art": "res://assets/summons/slime", "w": 56, "h": 62, "fx": 27, "fy": 58, "height": 40, "idle": 5, "attack": 8},
 	"wolf": {"art": "res://assets/private/summons/wolf", "w": 74, "h": 65, "fx": 40, "fy": 60, "height": 55, "idle": 8, "attack": 11},

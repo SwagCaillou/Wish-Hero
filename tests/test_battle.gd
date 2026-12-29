@@ -252,6 +252,7 @@ func _check_wares() -> void:
 	_check(Wares.in_the_way(smoke) == [{"kind": "item", "id": 0}, {"kind": "item", "id": 1}], "a full bag should ask what to leave behind, got %s" % [Wares.in_the_way(smoke)])
 	Wares.give(smoke, {"kind": "item", "id": 1})
 	_check(Run.items == [1, 1, 1] and Run.item_count() == Run.MAX_ITEMS, "the new item should take the old one's place, got %s" % [Run.items])
+	_check(Wares.in_the_way(smoke).size() == 2, "nobody would swap a smoke bomb for a smoke bomb")
 	Run.items.assign([0, 0, 0])
 	_check(Wares.in_the_way(smoke).is_empty(), "an empty bag has room")
 	Run.spells.assign([0, 1, 2, 3])
@@ -421,8 +422,9 @@ func _check_shop_screen() -> void:
 	_check(map._gold.text == str(Run.gold) and map._charms.get_child_count() == 3, "the map should show what's left and what's new")
 	# The bag is full, so buying an item asks what to leave behind first.
 	await get_tree().process_frame
+	var held := Wares.in_the_way(box.cards.get_child(0).ware).size()
 	await _tap(box.cards.get_child(0).get_global_rect().get_center())
-	_check(box._title.text == "Your bag is full" and box.cards.get_child_count() == 2 and Run.gold == 200 - Roster.CHARM_PRICE, "a full bag should ask before you pay")
+	_check(held > 0 and box._title.text == "Your bag is full" and box.cards.get_child_count() == held and Run.gold == 200 - Roster.CHARM_PRICE, "a full bag should ask before you pay")
 	await get_tree().process_frame
 	await _tap(box.buttons.get_child(0).get_global_rect().get_center())
 	_check(box._title.text == "The wandering merchant" and Run.items == [2, 1, 0] and Run.gold == 200 - Roster.CHARM_PRICE, "keeping everything should cost nothing")
@@ -823,8 +825,8 @@ func _take_shots(folder: String, part: int) -> void:
 	await _shot(folder, "items%d" % part, 0.2)
 	battle.enemies[0].act("attack")
 	await _shot(folder, "attack%d" % part, 0.33)
-	battle.wish(["ray gun", "minotaur", "excalibur", "kraken"][part])
-	await _shot(folder, "wish%d" % part, [1.62, 2.65, 1.78, 1.6][part])
+	battle.wish(["treant", "walking forest", "excalibur", "kraken"][part])
+	await _shot(folder, "wish%d" % part, [2.65, 2.65, 1.78, 1.6][part])
 
 
 ## The shop, a reward and the spell list. Part 1 is as narrow as a phone's safe area.
