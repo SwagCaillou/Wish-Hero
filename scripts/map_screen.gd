@@ -46,7 +46,7 @@ func _ready() -> void:
 	wish_box = WishBox.new(_book)
 	add_child(_ground)
 	_boss_name.text = Roster.ENEMIES[Run.boss()]["title"]
-	_boss_name.add_theme_color_override("font_color", Color("e8e6ee"))
+	_boss_name.add_theme_color_override("font_color", Color("c4b49a"))
 	add_child(_boss_name)
 	for stop: Dictionary in Run.stops:
 		var button := MapStop.new(stop)
@@ -427,7 +427,7 @@ func _layout() -> void:
 			var step := Run.walked.find(button.stop["id"])
 			trails.append([points, step >= 0 and step + 1 < Run.walked.size() and Run.walked[step + 1] == id])
 	orb.position = Vector2(_view.x - margin.x - 64, floor_y - 40).round()
-	_ground.paint(_view, floor_y, trails, spots, boss, [Rect2(0, 0, 148 + margin.x, 24), Rect2(orb.position, orb.size), Rect2(boss - Vector2(44, 28), Vector2(88, 72))], Run.stops.size() * 31 + int(Run.stops[1]["lane"]) * 7 + 5)
+	_ground.paint(_view, floor_y, trails, spots, boss, [Rect2(0, 0, 148 + margin.x, 24), Rect2(orb.position, orb.size), Rect2(boss - Vector2(42, 24), Vector2(84, 62))], Run.stops.size() * 31 + int(Run.stops[1]["lane"]) * 7 + 5)
 	_flies.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_strip.offset_top = -STRIP - margin.y
 	_strip.offset_bottom = -margin.y
@@ -438,4 +438,4 @@ func _layout() -> void:
 	_sound.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
 	_sound.position = Vector2(_view.x - margin.x - 32, 5)
 	_marker.position = _spot(Run.here()) - (Vector2(0, 20) if Run.at != 0 else Vector2.ZERO)
-	_boss_name.position = (boss + Vector2(-_boss_name.get_minimum_size().x / 2, 25)).round()
+	_boss_name.position = (boss + Vector2(-_boss_name.get_minimum_size().x / 2, 20)).round()
