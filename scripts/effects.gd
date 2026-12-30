@@ -2,6 +2,9 @@ class_name Effects
 extends RefCounted
 ## Plays the spell effects in assets/effects.
 
+## Everything plays this much slower than it was drawn, so there is time to see it.
+const PACE := 0.7
+
 static var _info := {}
 
 
@@ -9,6 +12,12 @@ static var _info := {}
 static func reach(id: String) -> float:
 	var info := _about(id)
 	return float(info["w"]) - float(info["px"])
+
+
+## How long an effect takes until it lands: until its brightest moment.
+static func moment(id: String) -> float:
+	var info := _about(id)
+	return float(info["hit"]) * float(info["ms"]) / 1000.0 / PACE
 
 
 ## Whether an effect grows from the ground. The others are centered on a body.
@@ -48,6 +57,8 @@ static func play(parent: Node, id: String, at: Vector2, size := 1.0, seconds := 
 	sprite.z_index = 20
 	parent.add_child(sprite)
 	sprite.play()
+	if not info["loop"]:
+		sprite.speed_scale = PACE
 	if info["loop"]:
 		sprite.create_tween().tween_callback(sprite.queue_free).set_delay(maxf(seconds, 0.9))
 	else:

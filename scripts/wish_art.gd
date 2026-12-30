@@ -10,6 +10,8 @@ const LIGHT := Color("fffbe6")
 
 static var _on: Texture2D
 static var _off: Texture2D
+## Soft lights are slow to paint, so each is painted once.
+static var _lights := {}
 
 
 ## Draws the book with its middle at a spot. While a wish is ready it floats a
@@ -27,6 +29,41 @@ static func draw(on: CanvasItem, middle: Vector2, ready_now: bool, time: float) 
 		return
 	for i in SPARKLES.size():
 		sparkle(on, middle + SPARKLES[i][0], SPARKLES[i][1], 0.5 + 0.5 * sin(time * 2.6 + i * 2.1))
+
+
+## A soft light, unlit until its modulate says so. It's drawn at the game's own pixel size, in
+## many fine steps, so it neither blurs nor breaks into rings.
+static func soft_light(tone: Color, reach: int) -> Sprite2D:
+	var lit := Sprite2D.new()
+	lit.modulate.a = 0.0
+	lit.material = CanvasItemMaterial.new()
+	lit.material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	var known := "%s %d" % [tone.to_html(), reach]
+	if _lights.has(known):
+		lit.texture = _lights[known]
+		return lit
+	# Only the top left quarter is worked out; the others are the same, turned over.
+	var picture := Image.create(reach, reach, false, Image.FORMAT_RGBA8)
+	# A wide light needs finer steps, or its edge shows.
+	var steps := 14.0 if reach <= 90 else 40.0
+	for y in reach:
+		for x in reach:
+			var far := Vector2(x - reach + 0.5, y - reach + 0.5).length() / reach
+			if far < 1.0:
+				var light := pow(1.0 - far, 2.4)
+				# A fine checker between steps hides the edges.
+				light = floorf(light * steps + (0.5 if (x + y) % 2 == 0 else 0.0)) / steps
+				picture.set_pixel(x, y, Color(tone.lerp(Color.WHITE, clampf(light * 1.3 - 0.45, 0.0, 0.8)), light))
+	var whole := Image.create(reach * 2, reach * 2, false, Image.FORMAT_RGBA8)
+	for turn in 4:
+		whole.blit_rect(picture, Rect2i(0, 0, reach, reach), [Vector2i.ZERO, Vector2i(reach, 0), Vector2i(reach, reach), Vector2i(0, reach)][turn])
+		if turn % 2 == 0:
+			picture.flip_x()
+		else:
+			picture.flip_y()
+	lit.texture = ImageTexture.create_from_image(whole)
+	_lights[known] = lit.texture
+	return lit
 
 
 ## A star with four points that grows and fades with `strength` (0 to 1).

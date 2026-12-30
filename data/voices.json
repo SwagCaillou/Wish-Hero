@@ -1,0 +1,11 @@
+{
+	"goblin": {"meet": ["This road belongs to the clan.", "Drop the staff, mage, and walk away.", "Another one for the pits."], "alone": ["You will answer for that.", "The clan will hear of this."], "winning": ["You should have stayed home."]},
+	"cutthroat": {"meet": ["You never heard me, did you?", "The Warchief pays for wizards.", "Hold still. It hurts less."], "alone": ["One less to share with."], "winning": ["Almost done."]},
+	"poisoner": {"meet": ["One scratch is enough.", "Breathe deeply. It is already in the air."], "alone": ["Then I finish this myself."], "winning": ["Can you feel it? Your hands are cold."]},
+	"archer": {"meet": ["Run. I like it better when they run.", "I have watched you for a while."], "alone": ["I do not miss twice."], "winning": ["One more arrow."]},
+	"hexer": {"meet": ["The bones told me your name.", "Your magic is borrowed. I paid for mine."], "alone": ["Their blood feeds the spell."], "winning": ["Your light is going out."]},
+	"brute": {"meet": ["No one crosses.", "The chief said: no one crosses."], "half": ["You made me bleed.", "Good. A real fight."], "winning": ["Small bones. They break easily."], "last": ["The bridge... is yours."]},
+	"warchief": {"meet": ["You burned through my clan to stand here.", "So you are the one the forest whispers about."], "half": ["Enough. Now you will see why they follow me.", "I have buried better wizards."], "winning": ["Kneel, and I will make it quick."], "last": ["Tell them... I died standing."]},
+	"treant": {"meet": ["I was old before your kind had fire.", "The forest remembers every axe."], "half": ["My roots run deeper than your fear.", "You smell of smoke, little flame."], "winning": ["Rest here. The moss will cover you."], "last": ["At last... some quiet."]},
+	"widow": {"meet": ["Hush. You will wake my children.", "So warm. So far from home."], "half": ["You tore my web. I will weave another from you."], "winning": ["Stop struggling. It only tightens."], "last": ["My children... are still hungry."]}
+}

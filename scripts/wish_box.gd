@@ -8,14 +8,22 @@ signal closed
 
 const NOT_HERE := "There is no such thing in this world."
 const USED := "You already wished for that this run."
-const HELP := "Blue words hold power. Each wish works once per run."
+const HELP := "Colored words hold power. Each works once per run."
+const RANKS := ["", "Common", "Rare", "Epic", "Legendary"]
+const SPENT := "You already described a wish that way this run, so \"%s\" adds nothing."
+const POWER := ["Your bar isn't full, so this wish will be weakened.", "Your bar is full. This wish will have all its power!"]
 const ROW_HEIGHT := 26
 
 var input := WishInput.new()
 var hint := Label.new()
-var suggestions := HBoxContainer.new()
+## Offers one word when the player types something close to it that the book doesn't have.
+var similar := Button.new()
+
+## How full the wish bar is.
+var charge := 0.0
 
 var _book: WishBook
+var _power := Label.new()
 var _column := VBoxContainer.new()
 
 
@@ -44,16 +52,24 @@ func _init(book: WishBook) -> void:
 		_look_at(text))
 	input.ghost_tapped.connect(func() -> void:
 		Sounds.play("pick")
-		set_text(_book.finish(input.text, Progress.wishes, Run.used_wishes) + " "))
+		set_text(_book.finish(input.text, Run.used_wishes) + " "))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 3)
 	row.add_child(input)
 	row.add_child(_button("Wish!", &"GoldButton", func() -> void: submit(input.text)))
 	row.add_child(_button("Cancel", &"", close))
-	suggestions.alignment = BoxContainer.ALIGNMENT_CENTER
-	suggestions.custom_minimum_size.y = 24
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	for part: Control in [title, row, suggestions, hint]:
+	similar.theme_type_variation = &"WordButton"
+	similar.custom_minimum_size = Vector2(64, 24)
+	similar.focus_mode = FOCUS_NONE
+	similar.pressed.connect(func() -> void:
+		Sounds.play("pick")
+		set_text(_book.swap_last(input.text, _book.similar(input.text, Run.used_wishes))))
+	var middle := CenterContainer.new()
+	middle.custom_minimum_size.y = 24
+	middle.add_child(similar)
+	middle.add_child(_power)
+	for part: Control in [title, row, middle, hint]:
 		_column.add_child(part)
 	# At the top, because the phone's keyboard covers the bottom half.
 	_column.set_anchors_preset(PRESET_TOP_WIDE)
@@ -66,6 +82,8 @@ func open() -> void:
 	var side: float = ScreenScale.safe_margin().x + 30
 	_column.offset_left = side
 	_column.offset_right = -side
+	_power.text = POWER[int(charge >= 1.0)]
+	_power.add_theme_color_override("font_color", Color("ffd85a") if charge >= 1.0 else Color("e8a070"))
 	show()
 	Sounds.play("book")
 	input.edit()
@@ -90,8 +108,8 @@ func set_text(text: String) -> void:
 
 ## Lets a wish through, or keeps the box open and says why not.
 func submit(text: String) -> void:
-	text = _book.finish(text, Progress.wishes, Run.used_wishes)
-	var idea := _book.read(text, Run.used_wishes)
+	text = _book.finish(text, Run.used_wishes)
+	var idea := _book.read(text, Run.used_wishes, Run.described)
 	match idea.get("reason", ""):
 		"empty":
 			refuse("Type what you wish for.")
@@ -111,24 +129,21 @@ func refuse(why: String) -> void:
 	input.select_all()
 
 
-## Colors the words the magic understands and offers the rest of the word.
+## Colors the words the magic understands and offers a nearly typed word's last letters.
 func _look_at(text: String) -> void:
-	var words := _book.suggest(text, Progress.wishes, Run.used_wishes)
-	var ghost := _book.ghost(text, words)
-	if ghost != "":
-		words.remove_at(0)
-	input.show_marks(_book.marks(text, Run.used_wishes), ghost)
-	var problem: String = {"not_here": NOT_HERE, "used": USED}.get(_book.read(text, Run.used_wishes).get("reason", ""), "")
+	input.show_marks(_book.marks(text, Run.used_wishes, Run.described), _book.ghost(text, Run.used_wishes))
+	var word := _book.similar(text, Run.used_wishes)
+	similar.visible = word != ""
+	similar.text = word + "?"
+	_power.visible = not similar.visible
+	var idea := _book.read(text, Run.used_wishes, Run.described)
+	var problem: String = {"not_here": NOT_HERE, "used": USED}.get(idea.get("reason", ""), "")
+	_power.text = POWER[int(charge >= 1.0)]
+	if idea["ok"]:
+		_power.text = "%s wish%s" % [RANKS[idea["rank"]], " at full power!" if charge >= 1.0 else ", but weakened: your bar isn't full."]
+	if problem == "" and not idea.get("spent", []).is_empty():
+		problem = SPENT % idea["spent"][0]
 	_say(problem if problem != "" else HELP, problem != "")
-	for button in suggestions.get_children():
-		suggestions.remove_child(button)
-		button.queue_free()
-	for word in words.slice(0, 3):
-		var button := _button(word, &"WordButton", func() -> void:
-			Sounds.play("pick")
-			set_text(_book.complete(input.text, word)))
-		button.custom_minimum_size = Vector2(64, 24)
-		suggestions.add_child(button)
 
 
 func _say(text: String, is_problem: bool) -> void:

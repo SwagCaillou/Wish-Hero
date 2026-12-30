@@ -1,15 +1,32 @@
 extends Node
 ## What the player keeps between runs: wishes and weaknesses they've discovered.
 
+## Shows the developer's buttons, such as the one that gives away weaknesses. Turn this
+## off before the game goes to anyone else.
+const DEVELOPER := true
 const PATH := "user://progress.json"
 const MAX_UNKNOWN := 200
 
 var wishes: Array = []
 var weaknesses := {}
+## Statuses that turned out not to work on an enemy.
+var immunities := {}
+var combos: Array = []
+## Things done that are remembered for good, from Roster.DEEDS.
+var deeds: Array = []
+## How many worlds have been saved.
+var wins := 0
 ## Wishes the book didn't understand. Kept on this device so new words can be
 ## added to data/wishes.json later.
 var unknown: Array = []
-var sound_on := true
+## From 0 to 1.
+var music_volume := 1.0
+var sound_volume := 1.0
+var shake_on := true
+## Tips already shown, by id. Each is shown once.
+var tips: Array = []
+## The developer's button: battles show every weakness, without counting it as found.
+var show_weaknesses := false
 ## Tests turn this off so they never touch the player's real save.
 var saving := true
 
@@ -21,8 +38,18 @@ func _ready() -> void:
 	if data is Dictionary:
 		wishes = data.get("wishes", [])
 		weaknesses = data.get("weaknesses", {})
+		immunities = data.get("immunities", {})
+		combos = data.get("combos", [])
+		deeds = data.get("deeds", [])
+		wins = int(data.get("wins", 0))
 		unknown = data.get("unknown", [])
-		sound_on = data.get("sound_on", true)
+		# Older versions could only turn everything off.
+		var before := 1.0 if data.get("sound_on", true) else 0.0
+		music_volume = data.get("music_volume", before)
+		sound_volume = data.get("sound_volume", before)
+		shake_on = data.get("shake_on", true)
+		tips = data.get("tips", [])
+		show_weaknesses = DEVELOPER and data.get("show_weaknesses", false)
 
 
 ## Returns true the first time a wish is made.
@@ -44,8 +71,94 @@ func discover_weakness(enemy: String, type: String) -> bool:
 	return true
 
 
-func set_sound(on: bool) -> void:
-	sound_on = on
+func discover_immunity(enemy: String, status: String) -> void:
+	var known: Array = immunities.get_or_add(enemy, [])
+	if status not in known:
+		known.append(status)
+		_save()
+
+
+## Returns true the first time a deed is done.
+func earn(id: String) -> bool:
+	if id in deeds or not Roster.DEEDS.has(id):
+		return false
+	deeds.append(id)
+	_save()
+	return true
+
+
+## Adds up what the deeds give for good, such as "mana".
+func gift(what: String) -> int:
+	var total := 0
+	for id: String in deeds:
+		total += int(Roster.DEEDS.get(id, {}).get(what, 0))
+	return total
+
+
+func count_win() -> void:
+	wins += 1
+	_save()
+
+
+## How far a wish path is from opening, as [done, needed].
+func path_progress(id: String) -> Array:
+	var needs: Dictionary = Roster.PATHS[id].get("needs", {})
+	if needs.has("wins"):
+		return [mini(wins, needs["wins"]), needs["wins"]]
+	if not needs.has("count"):
+		return [0, 0]
+	var done := wishes.size()
+	if needs.has("types") or needs.has("creatures"):
+		var book := WishBook.shared().wishes
+		done = wishes.filter(func(wish: String) -> bool:
+			if not book.has(wish):
+				return false
+			return book[wish].get("style", "") == "summon" if needs.has("creatures") else book[wish]["types"].any(func(type: String) -> bool: return type in needs["types"])).size()
+	return [mini(done, needs["count"]), needs["count"]]
+
+
+## The wish paths the player can be dealt.
+func open_paths() -> Array:
+	return Roster.PATHS.keys().filter(func(id: String) -> bool: return path_progress(id)[0] >= path_progress(id)[1])
+
+
+## Returns true the first time a combo goes off.
+func discover_combo(id: String) -> bool:
+	if id in combos:
+		return false
+	combos.append(id)
+	_save()
+	return true
+
+
+func set_music(amount: float) -> void:
+	music_volume = amount
+	Sounds.set_volumes()
+	_save()
+
+
+func set_sounds(amount: float) -> void:
+	sound_volume = amount
+	Sounds.set_volumes()
+	_save()
+
+
+func set_shake(on: bool) -> void:
+	shake_on = on
+	_save()
+
+
+## Returns true the first time a tip comes up.
+func first_time(tip: String) -> bool:
+	if tip in tips:
+		return false
+	tips.append(tip)
+	_save()
+	return true
+
+
+func set_show_weaknesses(on: bool) -> void:
+	show_weaknesses = on
 	_save()
 
 
@@ -60,4 +173,4 @@ func _save() -> void:
 		return
 	var file := FileAccess.open(PATH, FileAccess.WRITE)
 	if file:
-		file.store_string(JSON.stringify({"wishes": wishes, "weaknesses": weaknesses, "unknown": unknown, "sound_on": sound_on}))
+		file.store_string(JSON.stringify({"wishes": wishes, "weaknesses": weaknesses, "immunities": immunities, "combos": combos, "deeds": deeds, "wins": wins, "unknown": unknown, "music_volume": music_volume, "sound_volume": sound_volume, "shake_on": shake_on, "tips": tips, "show_weaknesses": show_weaknesses}))

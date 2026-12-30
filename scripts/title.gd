@@ -3,13 +3,17 @@ extends Control
 
 @onready var _backdrop: TextureRect = $Backdrop
 @onready var _found: Label = $Column/Found
+var _leaving := false
 
 
 func _ready() -> void:
 	Sounds.music("title")
 	if ResourceLoader.exists(Battle.PRIVATE_BACKDROP):
 		_backdrop.texture = load(Battle.PRIVATE_BACKDROP)
-	$Sound.position.x -= ScreenScale.safe_margin().x
+	$Gear.position.x -= ScreenScale.safe_margin().x
+	var menu := PauseMenu.new("title")
+	add_child(menu)
+	$Gear.pressed.connect(menu.open)
 	# A run saved by an older version can't be continued.
 	var saved := Run.load_run()
 	$Column/Continue.visible = saved
@@ -25,7 +29,11 @@ func _ready() -> void:
 
 
 func _open_map(fresh: bool) -> void:
+	if _leaving:
+		return
+	_leaving = true
 	Sounds.play("book")
+	await Curtain.close(self)
 	if fresh or not Run.load_run():
 		Run.start()
 	get_tree().change_scene_to_file("res://scenes/map.tscn")

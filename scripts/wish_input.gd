@@ -1,13 +1,18 @@
 class_name WishInput
 extends LineEdit
-## The wish box. Words the magic understands turn blue as you type, and the rest
+## The wish box. Words the magic understands take on a color as you type, and the rest
 ## of the word it expects appears faintly after the cursor.
 
 ## The player tapped the faint word.
 signal ghost_tapped
 
 const COLORS := {
-	"known": Color("6cc8ff"),
+	# Describing words, then wishes from common to legendary.
+	"known": Color("8fe0b0"),
+	"rank1": Color("c4cad6"),
+	"rank2": Color("5cb4ff"),
+	"rank3": Color("c98aff"),
+	"rank4": Color("ffcf48"),
 	"used": Color("8a84a0"),
 	"not_here": Color("ff8a7a"),
 }
@@ -48,7 +53,7 @@ func _draw() -> void:
 		var x := at.x + _width(text.left(mark[0]))
 		# Cover the white letters exactly, since the pixel font has hard edges.
 		draw_string(font, Vector2(x, at.y), word, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, COLORS[mark[2]])
-		if mark[2] != "known":
+		if mark[2] in ["used", "not_here"]:
 			draw_rect(Rect2(x, at.y - 3, _width(word) - 1, 1), COLORS[mark[2]])
 	if _ghost != "":
 		draw_string(font, at + Vector2(_width(text), 0), _ghost, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, GHOST)

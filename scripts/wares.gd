@@ -101,6 +101,8 @@ static func title(ware: Dictionary) -> String:
 			return Roster.SPELLS[ware["id"]]["title"]
 		"charm":
 			return Roster.CHARMS[ware["id"]]["title"]
+		"path":
+			return "Path of " + str(Roster.PATHS[ware["id"]]["title"])
 	return {"gold": "Heavy Purse", "heal": "Healing Herbs", "wish": "Stardust"}[ware["kind"]]
 
 
@@ -121,12 +123,21 @@ static func say(ware: Dictionary) -> String:
 			return Roster.ITEMS[ware["id"]]["say"]
 		"charm":
 			return Roster.CHARMS[ware["id"]]["say"]
+		"path":
+			return Roster.PATHS[ware["id"]]["say"]
+	return "%d MP. %s" % [Roster.SPELLS[ware["id"]]["cost"], does(ware)]
+
+
+## The same, without what a spell costs.
+static func does(ware: Dictionary) -> String:
+	if ware["kind"] != "spell":
+		return say(ware)
 	var spell: Dictionary = Roster.SPELLS[ware["id"]]
 	if spell.has("shield"):
-		return "%d MP. Shields you from %d damage." % [spell["cost"], spell["shield"]]
+		return "Shields you from %d damage." % spell["shield"]
 	if spell.has("poison"):
-		return "%d MP. %d damage to everyone, then poison." % [spell["cost"], spell["damage"]]
-	return "%d MP. %d %s damage%s." % [spell["cost"], spell["damage"], " and ".join(spell["types"]), " to everyone" if spell.get("all", false) else ""]
+		return "%d damage to everyone, then poison." % spell["damage"]
+	return "%d %s damage%s." % [spell["damage"], " and ".join(spell["types"]), " to everyone" if spell.get("all", false) else ""] + (" " + spell["note"] if spell.has("note") else "")
 
 
 static func icon(ware: Dictionary) -> Texture2D:
@@ -138,6 +149,8 @@ static func icon(ware: Dictionary) -> Texture2D:
 			picture = Roster.SPELLS[ware["id"]]["icon"]
 		"charm":
 			picture = ware["id"]
+		"path":
+			picture = "path_" + str(ware["id"])
 	return load(ICONS + picture + ".png")
 
 

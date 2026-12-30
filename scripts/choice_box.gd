@@ -13,6 +13,15 @@ var cards := HBoxContainer.new()
 var buttons := HBoxContainer.new()
 
 var _panel := PanelContainer.new()
+var _log := BattleLog.new()
+## What the wizard has, in the corners, for when they're spending gold.
+var _health := VBoxContainer.new()
+var _hp := StatBar.new("HP", Color("d64444"))
+var _mana := StatBar.new("MP", Color("4c88dc"))
+var _purse := Purse.new()
+var _column := VBoxContainer.new()
+var _heading := VBoxContainer.new()
+var _margin := MarginContainer.new()
 var _title := Label.new()
 var _text := Label.new()
 
@@ -31,24 +40,45 @@ func _init() -> void:
 	for row: HBoxContainer in [cards, buttons]:
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.add_theme_constant_override("separation", 6 if row == buttons else 3)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 8)
-	for part: Control in [_title, _text, cards, buttons]:
-		column.add_child(part)
+	_heading.size_flags_horizontal = SIZE_EXPAND_FILL
+	_heading.add_child(_title)
+	_heading.add_child(_text)
+	_health.add_theme_constant_override("separation", 1)
+	_health.size_flags_vertical = SIZE_SHRINK_CENTER
+	for bar: StatBar in [_hp, _mana]:
+		bar.custom_minimum_size = Vector2(58, 12)
+		_health.add_child(bar)
+	var head := HBoxContainer.new()
+	for part: Control in [_health, _heading, _purse]:
+		head.add_child(part)
+	for part: Control in [head, cards, buttons]:
+		_column.add_child(part)
 	for label: Label in [_title, _text]:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 8)
-	margin.add_child(column)
-	_panel.add_child(margin)
+		_margin.add_theme_constant_override("margin_" + side, 8)
+	_margin.add_child(_column)
+	_panel.add_child(_margin)
 	_panel.grow_horizontal = GROW_DIRECTION_BOTH
 	_panel.grow_vertical = GROW_DIRECTION_BOTH
 	add_child(_panel)
 
 
-func ask(title: String, text: String, choices: Array, wares: Array = []) -> int:
-	_title.text = title
+## Asks, and returns what was picked. A choice can be [words, price] to show what it costs.
+## spending: also shows the wizard's gold, bag, health and mana.
+func ask(title: String, text: String, choices: Array, wares: Array = [], spending := false) -> int:
+	for part: Control in [_health, _purse]:
+		part.visible = spending
+	# A shop has a lot to show on a phone, so everything moves closer together.
+	_heading.add_theme_constant_override("separation", 2 if spending else 8)
+	_column.add_theme_constant_override("separation", 6 if spending else 8)
+	for side in ["top", "bottom"]:
+		_margin.add_theme_constant_override("margin_" + side, 5 if spending else 8)
+	if spending:
+		_hp.show_value(Run.hp, Roster.HERO["hp"])
+		_mana.show_value(Run.mana, Run.max_mana())
+		_purse.queue_redraw()
+	_title.text = FitText.lines(title, get_viewport_rect().size.x - ScreenScale.safe_margin().x * 2 - (170 if spending else 40), 20)
 	_text.text = text
 	for row: HBoxContainer in [cards, buttons]:
 		for old in row.get_children():
@@ -64,7 +94,10 @@ func ask(title: String, text: String, choices: Array, wares: Array = []) -> int:
 	buttons.visible = not choices.is_empty()
 	for i in choices.size():
 		var button := Button.new()
-		button.text = choices[i]
+		if choices[i] is Array:
+			_add_price(button, choices[i][0], choices[i][1])
+		else:
+			button.text = choices[i]
 		button.theme_type_variation = &"GoldButton"
 		button.custom_minimum_size = Vector2(104, 28)
 		button.focus_mode = FOCUS_NONE
@@ -73,7 +106,36 @@ func ask(title: String, text: String, choices: Array, wares: Array = []) -> int:
 	show()
 	_panel.reset_size()
 	_panel.set_anchors_and_offsets_preset(PRESET_CENTER)
-	return await picked
+	var asked := Time.get_ticks_msec()
+	var choice: int = await picked
+	var offered := wares.map(func(ware: Dictionary) -> String: return Wares.title(ware) + (" (%d gold)" % ware["price"] if ware.has("price") else "")) + choices.map(func(option: Variant) -> String: return "%s (%d gold)" % option if option is Array else str(option))
+	_log.note("- %s: %s Could pick: %s. Picked after %.0f s: %s" % [title, text, "; ".join(offered), (Time.get_ticks_msec() - asked) / 1000.0, offered[choice]])
+	return choice
+
+
+## Puts words, a coin and a price on a button.
+func _add_price(button: Button, words: String, price: int) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 3)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	row.offset_bottom = -2
+	var coin := TextureRect.new()
+	coin.texture = load(WareCard.GOLD)
+	coin.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	var labels: Array[Label] = [Label.new(), Label.new()]
+	labels[0].text = words
+	labels[1].text = str(price)
+	for label in labels:
+		label.add_theme_color_override("font_color", button.get_theme_color("font_color", &"GoldButton"))
+		label.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
+	if Run.gold < price:
+		labels[1].add_theme_color_override("font_color", Color("a01c1c"))
+	for part: Control in [labels[0], coin, labels[1]]:
+		part.mouse_filter = MOUSE_FILTER_IGNORE
+		row.add_child(part)
+	row.mouse_filter = MOUSE_FILTER_IGNORE
+	button.add_child(row)
 
 
 ## Asks what to leave behind when there's no room for a ware. Returns that, or {}

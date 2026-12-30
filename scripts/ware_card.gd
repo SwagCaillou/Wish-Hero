@@ -20,7 +20,7 @@ func _init(which: Dictionary, width: float) -> void:
 	if Wares.label(ware) != "":
 		top.add_child(_words(Wares.label(ware), "dcd0f4"))
 	column.add_child(top)
-	column.add_child(_words(Wares.title(ware), "ffd83c"))
+	column.add_child(_words(FitText.lines(Wares.title(ware), width - 12), "ffd83c"))
 	var about := _words(Wares.say(ware), "ffffff")
 	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	about.custom_minimum_size.x = width - 12

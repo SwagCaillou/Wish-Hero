@@ -4,8 +4,10 @@ extends Node
 ## the wizard carries comes along. It's saved after every stop, so closing the game
 ## never loses a run.
 
-## Raise this whenever what's saved changes. Older saves are then ignored.
-const VERSION := 3
+## Raise this whenever what's saved changes. Saves older than OLDEST are ignored; the ones in
+## between are filled in, see load_run.
+const VERSION := 8
+const OLDEST := 7
 const MAX_MANA := Roster.MAX_MANA
 ## How many single-use items fit in the bag, whatever they are.
 const MAX_ITEMS := 3
@@ -25,8 +27,14 @@ var items: Array[int] = []
 var spells: Array[int] = []
 ## Charms found this run, by id.
 var charms: Array[String] = []
+## The wish path for this run, from Roster.PATHS, or empty. path_asked: the player has had
+## the choice, if there was one.
+var wish_path := ""
+var path_asked := false
 ## Wishes already granted this run, by id.
 var used_wishes: Array[String] = []
+## Kinds of describing words used this run, such as "fire" for "flaming".
+var described: Array[String] = []
 ## Which world this is, counting from 1.
 var world := 1
 ## The world's map, made by RunMap. Each stop's id is its place in this list.
@@ -39,6 +47,13 @@ var seen_events: Array[String] = []
 ## The enemies of the battle being fought, and what kind of stop it is.
 var fight: Array = []
 var fight_kind := ""
+## The last world whose map the player has been shown from end to end.
+var toured := 0
+## What happened so far, for the end of the run. best_by: what dealt the best hit. by: who
+## ended it. before: how far each wish path was when the run began.
+var tally := {}
+## How the last run ended: "won", "lost" or "gave_up".
+var ending := ""
 ## Shown when the map opens, such as what a battle gave you.
 var news := ""
 ## Tests turn this off to play without saving or changing screens.
@@ -48,18 +63,31 @@ var live := true
 func start(new_seed := randi()) -> void:
 	active = true
 	hp = Roster.HERO["hp"]
-	mana = MAX_MANA
+	mana = max_mana()
 	charge = 0.0
 	items.assign(Roster.ITEMS.map(func(item: Dictionary) -> int: return item["count"]))
 	gold = 0
 	spells.assign(Roster.FIRST_SPELLS)
 	charms.clear()
+	wish_path = ""
+	path_asked = false
 	used_wishes.clear()
+	described.clear()
 	seen_events.clear()
+	tally = _fresh_tally()
+	ending = ""
 	map_seed = new_seed
+	toured = 0
 	enter_world(1)
 	news = ""
 	save_run()
+
+
+func _fresh_tally() -> Dictionary:
+	var fresh := {"seconds": 0.0, "turns": 0, "beaten": 0, "new_wishes": 0, "best": 0, "best_by": "", "gold": 0, "by": "", "before": {}}
+	for id: String in Roster.PATHS:
+		fresh["before"][id] = Progress.path_progress(id)[0]
+	return fresh
 
 
 ## Starts a world's map from the beginning. What the wizard carries stays.
@@ -83,6 +111,11 @@ func here() -> Dictionary:
 	return stops[at]
 
 
+## How many stops this world has, the boss included. Maps can be longer in older runs.
+func length() -> int:
+	return stops.back()["col"]
+
+
 func walk_to(id: int) -> void:
 	at = id
 	walked.append(id)
@@ -90,17 +123,44 @@ func walk_to(id: int) -> void:
 
 func heal(amount: int) -> int:
 	var before := hp
+	if amount > 0:
+		amount = roundi(amount * (1.0 + charm("heal")))
 	hp = clampi(hp + amount, 1, Roster.HERO["hp"])
 	return hp - before
 
 
 func gain_mana(amount: int) -> void:
-	mana = clampi(mana + amount, 0, MAX_MANA)
+	mana = clampi(mana + amount, 0, max_mana())
 
 
-## Adds up what the charms do in one way, such as "shield". 0 when none do.
+## The most mana the wizard can hold, with what their deeds have added for good.
+func max_mana() -> int:
+	return MAX_MANA + Progress.gift("mana")
+
+
+## Up to three of the unlocked paths to choose from. The same ones every time for the same
+## run, so closing the game doesn't deal new ones.
+func path_choices() -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = map_seed + 77
+	var open := Progress.open_paths()
+	var dealt := []
+	while dealt.size() < 3 and not open.is_empty():
+		dealt.append(open.pop_at(rng.randi() % open.size()))
+	return dealt
+
+
+## An empty id goes without one.
+func choose_path(id: String) -> void:
+	path_asked = true
+	wish_path = id
+	spells.assign([Roster.PATHS.get(id, {}).get("spell", Roster.FIRST_SPELLS[0])])
+	save_run()
+
+
+## Adds up what the charms and the wish path do in one way, such as "shield". 0 when none do.
 func charm(effect: String) -> float:
-	var total := 0.0
+	var total := float(Roster.PATHS[wish_path].get(effect, 0.0)) if wish_path != "" else 0.0
 	for id in charms:
 		total += float(Roster.CHARMS[id].get(effect, 0.0))
 	return total
@@ -111,6 +171,7 @@ func win_gold() -> int:
 	var amounts: Array = Roster.GOLD[Roster.level_of(fight_kind, here()["col"])]
 	var won := roundi(randi_range(amounts[0], amounts[1]) * (1.0 + charm("gold")))
 	gold += won
+	tally["gold"] += won
 	return won
 
 
@@ -134,11 +195,33 @@ func finish_fight(won: bool) -> void:
 	if won and fight_kind == "boss" and world < Roster.WORLDS.size():
 		enter_world(world + 1)
 	elif not won or fight_kind == "boss":
+		ending = "won" if won else "lost"
 		end()
 	if active:
 		save_run()
 	if live:
-		get_tree().change_scene_to_file("res://scenes/map.tscn" if active else "res://scenes/main.tscn")
+		get_tree().change_scene_to_file("res://scenes/map.tscn" if active else "res://scenes/end.tscn")
+
+
+## The player has had enough of this one.
+func give_up() -> void:
+	ending = "gave_up"
+	end()
+	if live:
+		get_tree().change_scene_to_file("res://scenes/end.tscn")
+
+
+## Counts the time played, whatever speed the game runs at. Not while it's paused.
+func _process(delta: float) -> void:
+	if active:
+		tally["seconds"] += delta / Engine.time_scale
+
+
+## Remembers the hardest hit of the run.
+func note_hit(damage: int, by: String) -> void:
+	if damage > tally["best"]:
+		tally["best"] = damage
+		tally["best_by"] = by
 
 
 func end() -> void:
@@ -153,9 +236,9 @@ func save_run() -> void:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file:
 		file.store_var({
-			"version": VERSION, "hp": hp, "mana": mana, "charge": charge, "items": items, "used": used_wishes,
+			"version": VERSION, "hp": hp, "mana": mana, "charge": charge, "items": items, "used": used_wishes, "described": described, "path": wish_path,
 			"gold": gold, "spells": spells, "charms": charms, "seed": map_seed, "world": world,
-			"stops": stops, "at": at, "walked": walked, "events": seen_events, "news": news,
+			"stops": stops, "at": at, "walked": walked, "events": seen_events, "news": news, "toured": toured, "path_asked": path_asked, "tally": tally,
 		})
 
 
@@ -165,7 +248,7 @@ func load_run() -> bool:
 		return false
 	var file := FileAccess.open(path, FileAccess.READ)
 	var data: Variant = file.get_var() if file else null
-	if not data is Dictionary or data.get("version", 0) != VERSION:
+	if not data is Dictionary or data.get("version", 0) < OLDEST or data["version"] > VERSION:
 		return false
 	hp = data["hp"]
 	mana = data["mana"]
@@ -177,10 +260,16 @@ func load_run() -> bool:
 	map_seed = data["seed"]
 	world = data["world"]
 	used_wishes.assign(data["used"])
+	described.assign(data["described"])
+	wish_path = data["path"]
 	stops = data["stops"]
 	at = data["at"]
 	walked.assign(data["walked"])
 	seen_events.assign(data["events"])
 	news = data["news"]
+	# Version 7 knew nothing of these.
+	toured = data.get("toured", world)
+	path_asked = data.get("path_asked", true)
+	tally = data.get("tally", _fresh_tally())
 	active = true
 	return true

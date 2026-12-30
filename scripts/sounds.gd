@@ -10,6 +10,8 @@ var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
 const MUSIC := "res://assets/music/"
 const MUSIC_VOLUME := -9.0
+## Tracks that should stand out from the rest, and by how much.
+const LOUDER := {"boss": 2.0}
 
 var _music := AudioStreamPlayer.new()
 var _track := ""
@@ -20,13 +22,22 @@ var _last := {}
 
 
 func _ready() -> void:
+	# The music goes on while the game is paused, and the menu makes sounds.
+	process_mode = PROCESS_MODE_ALWAYS
+	for bus in ["Music", "Sounds"]:
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
+	_music.bus = "Music"
 	add_child(_music)
 	_music.finished.connect(func() -> void: _start(_track, 0.0))
 	for i in VOICES:
 		var voice := AudioStreamPlayer.new()
+		voice.bus = "Sounds"
 		add_child(voice)
 		_voices.append(voice)
-	AudioServer.set_bus_mute(0, not Progress.sound_on)
+	set_volumes()
+	# Big blows play many sounds at once. This keeps them from distorting.
+	AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
 
 
 func play(sound: String, volume_db := 0.0, pitch := 0.0) -> void:
@@ -73,7 +84,7 @@ func music(track: String) -> void:
 		_music.stop()
 		if track != _track:
 			return
-		_music.volume_db = MUSIC_VOLUME
+		_music.volume_db = MUSIC_VOLUME + LOUDER.get(track, 0.0)
 		var intro := MUSIC + track + "_intro.ogg"
 		if ResourceLoader.exists(intro) and (track != "map" or not _places.has(track)):
 			_music.stream = load(intro)
@@ -89,6 +100,9 @@ func _start(track: String, from: float) -> void:
 		_music.play(from)
 
 
-func toggle() -> void:
-	Progress.set_sound(not Progress.sound_on)
-	AudioServer.set_bus_mute(0, not Progress.sound_on)
+## Puts the player's own volumes to work.
+func set_volumes() -> void:
+	for bus: Array in [["Music", Progress.music_volume], ["Sounds", Progress.sound_volume]]:
+		var at := AudioServer.get_bus_index(bus[0])
+		AudioServer.set_bus_mute(at, bus[1] <= 0.0)
+		AudioServer.set_bus_volume_db(at, linear_to_db(maxf(bus[1], 0.001)))

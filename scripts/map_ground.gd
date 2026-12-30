@@ -12,6 +12,7 @@ var _floor := 0.0
 var _trails: Array = []
 var _spots: Array = []
 var _boss := Vector2.ZERO
+var _river := 0.0
 var _keep_clear: Array = []
 var _trees: Array = []
 var _flora: Array = []
@@ -22,10 +23,11 @@ var _time := 0.0
 var _flies: Array = []
 
 
-## trails: [points, walked]. spots: where the stops are. keep_clear: rectangles
-## the forest must not cover.
-func paint(view: Vector2, floor_y: float, trails: Array, spots: Array, boss: Vector2, keep_clear: Array, map_seed: int) -> void:
-	_size = view
+## board: how big the map is. trails: [points, walked]. spots: where the stops are.
+## river_x: where the river runs. keep_clear: rectangles the forest must not cover.
+func paint(board: Vector2, floor_y: float, trails: Array, spots: Array, boss: Vector2, river_x: float, keep_clear: Array, map_seed: int) -> void:
+	_size = board
+	_river = river_x
 	_floor = floor_y
 	_trails = trails
 	_spots = spots
@@ -48,7 +50,7 @@ static func texture(picture: String) -> Texture2D:
 
 
 func river(y: float) -> float:
-	return _size.x / 2 + sin(y * 0.045 + 0.6) * 9 + sin(y * 0.11) * 3
+	return _river + sin(y * 0.045 + 0.6) * 9 + sin(y * 0.11) * 3
 
 
 ## Marks the ground that has to stay open, then sums it so any rectangle can be
@@ -117,18 +119,18 @@ func _plant(rng: RandomNumberGenerator) -> void:
 					taken[Vector2i(foot / 7)] = true
 					break
 				pick += 1 if pick >= 6 else 2
-	for i in 150:
+	for i in int(_size.x / 3.0):
 		var at := Vector2(rng.randf() * _size.x, 26 + rng.randf() * (_floor - 34))
 		if absf(at.x - river(at.y)) > 13 and _is_free(Rect2(at - Vector2(2, 2), Vector2(4, 4))):
 			_flora.append([texture("flora_%d" % [1, 1, 1, 5, 5, 2, 3, 4][rng.randi() % 8]), at.round()])
 	_flies.clear()
-	for i in 22:
+	for i in int(_size.x / 20.0):
 		_flies.append([Vector2(rng.randf() * _size.x, 20 + rng.randf() * (_floor - 30)), rng.randf() * TAU])
 
 
 func _draw() -> void:
 	var ground := texture("ground")
-	draw_texture(ground, Vector2(roundf(_size.x / 2 - 320), 0))
+	draw_texture(ground, Vector2(roundf(_river - ground.get_width() / 2.0), 0))
 	var light := texture("light")
 	for trail: Array in _trails:
 		for i in range(0, trail[0].size(), 22):

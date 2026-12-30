@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://scripts/title.gd" id="title"]
 [ext_resource type="Texture2D" path="res://assets/backgrounds/forest.png" id="forest"]
-[ext_resource type="Script" path="res://scripts/sound_button.gd" id="sound"]
+[ext_resource type="Script" path="res://scripts/gear_button.gd" id="gear"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -61,7 +61,7 @@ size_flags_horizontal = 4
 theme_type_variation = &"GoldButton"
 text = "Play"
 
-[node name="Sound" type="Button" parent="."]
+[node name="Gear" type="Button" parent="."]
 layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
@@ -71,7 +71,7 @@ offset_top = 6.0
 offset_right = -8.0
 offset_bottom = 28.0
 grow_horizontal = 0
-script = ExtResource("sound")
+script = ExtResource("gear")
 
 [node name="Found" type="Label" parent="Column"]
 layout_mode = 2

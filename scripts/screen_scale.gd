@@ -6,6 +6,9 @@ extends Node
 
 const MIN_HEIGHT := 234
 
+## The margins of a phone, to try them out on a computer.
+var pretend := Vector2.ZERO
+
 
 func _ready() -> void:
 	get_window().size_changed.connect(_apply)
@@ -16,7 +19,7 @@ func _ready() -> void:
 ## home bar, in game pixels: x is the wider side margin, y is the bottom.
 func safe_margin() -> Vector2:
 	if not OS.has_feature("mobile"):
-		return Vector2.ZERO
+		return pretend
 	var window := get_window()
 	var safe := DisplayServer.get_display_safe_area()
 	var right := window.size.x - safe.end.x

@@ -1,8 +1,9 @@
 extends Node
 ## Checks the wishes, the map and the screens, then plays whole runs automatically.
 ## Run: godot --headless --fixed-fps 60 res://tests/test_battle.tscn
-## One part: -- --only=checks (or map, shop, journey, careless, clever, show1, show2, show3, show4)
+## One part: -- --only=checks (or moves, menus, words, map, shop, journey, careless, staff, clever, show1, show2, show3, show4)
 ## Other runs, for a steadier win rate: -- --only=clever --runs=24 --from=24
+## Cheats: -- --only=staller (defends until the wish bar is full) or freezer (Splash, Ice Shard, again)
 ## Pictures: -- --shots=FOLDER --part=0 to 3 (without --headless)
 
 ## An iPhone 16 Pro without the parts beside the camera cutout.
@@ -28,6 +29,7 @@ var _failures := 0
 var _only := ""
 var _runs := 24
 var _first_run := 0
+var _speed := 5.0
 var _book := WishBook.new()
 
 
@@ -36,6 +38,15 @@ func _ready() -> void:
 	Progress.wishes = []
 	Progress.weaknesses = {}
 	Progress.unknown = []
+	# Everyone starts from nothing here, whatever the player on this computer has done.
+	Progress.deeds = []
+	Progress.combos = []
+	Progress.immunities = {}
+	Progress.wins = 0
+	Progress.show_weaknesses = false
+	Progress.shake_on = true
+	# Tips are for new players. The check of the tips forgets these again.
+	Progress.tips = TipNote.TIPS.keys()
 	Run.live = false
 	# Parts run at the same time, so each needs its own save.
 	Run.path = "user://test_run_%d.save" % OS.get_process_id()
@@ -48,6 +59,12 @@ func _ready() -> void:
 			_runs = int(arg.trim_prefix("--runs="))
 		if arg.begins_with("--from="):
 			_first_run = int(arg.trim_prefix("--from="))
+		if arg.begins_with("--tough="):
+			Roster.tough = float(arg.trim_prefix("--tough="))
+		if arg.begins_with("--fierce="):
+			Roster.fierce = float(arg.trim_prefix("--fierce="))
+		if arg.begins_with("--speed="):
+			_speed = float(arg.trim_prefix("--speed="))
 		if arg.begins_with("--shots="):
 			shots = arg.trim_prefix("--shots=")
 		if arg.begins_with("--part="):
@@ -59,28 +76,66 @@ func _ready() -> void:
 	# Without a display the window starts tiny. Use an iPhone 16 Pro's screen.
 	get_window().size = Vector2i(2622, 1206)
 	if _only in ["", "checks"]:
-		for track: String in ["title", "map", "battle", "elite", "mini", "boss"]:
+		for track: String in ["title", "map", "battle", "late", "elite", "mini", "boss"]:
 			_check(ResourceLoader.exists(Sounds.MUSIC + track + ".ogg"), "no music for " + track)
 		_check_wishes()
 		await _check_battle_taps()
+		await _check_log()
+		await _check_entrances()
+	if _only in ["", "moves"]:
+		await _check_flying()
+		await _check_leeroy()
+		await _check_story()
+		await _check_enemy_moves()
+	if _only in ["", "menus"]:
+		await _check_targets()
+		await _check_pause()
+		await _check_tips_and_talk()
+		await _check_look_and_end()
+		await _check_scenes()
+	if _only in ["", "words"]:
+		await _check_hit_text()
 	if _only in ["", "map"]:
 		_check_maps()
 		await _check_map_screen()
+		await _check_walking()
 	if _only in ["", "shop"]:
 		_check_wares()
-		_check_saving()
+		_check_paths()
+		await _check_saving()
 		await _check_rewards()
 		await _check_shop_screen()
+		await _check_text()
 	if _only in ["", "journey"]:
 		await _play_journey()
-	for style in ["careless", "clever"]:
+	for style in ["careless", "staff", "clever"]:
 		if _only in ["", style]:
 			await _play_runs(style)
+	# Players who try to cheat the rules. Only when asked for: they should win less than
+	# someone who plays well.
+	if _only in ["staller", "freezer"]:
+		await _play_runs(_only)
 	for quarter in 4:
 		if _only in ["", "show%d" % (quarter + 1)]:
 			await _show_wishes(quarter)
 	print("%s (%d failures)" % ["PASSED" if _failures == 0 else "FAILED", _failures])
 	get_tree().quit(mini(_failures, 1))
+
+
+## Starts a run on a path that changes nothing the checks look at.
+func _start_run(map_seed: int) -> void:
+	Run.start(map_seed)
+	Run.wish_path = "pack"
+	Run.path_asked = true
+	Run.toured = 1
+
+
+## Nobody guards, so the numbers are what they should be.
+func _lower_guards(battle: Battle) -> void:
+	for foe in battle.enemies:
+		foe.block = 0
+		foe.on_guard = false
+		foe.plan = "attack"
 
 
 func _check(ok: bool, what: String) -> void:
@@ -101,11 +156,54 @@ func _check_wishes() -> void:
 	_check(_book.read("infinite gold")["kind"] == "backfire", "infinite anything should backfire")
 	_check(_book.read("excalibur", ["excalibur"])["reason"] == "used", "a used wish should be refused")
 
+	# Describing words never burn, poison or stun, and each kind works once per run.
+	for case: Array in [["flaming turtle", "fire"], ["fire turtle", "fire"], ["frozen turtle", "ice"], ["poisonous hammer", "poison"], ["frozen dragon", "ice"], ["frozen", "ice"], ["giant anvil", "giant"]]:
+		var got := _book.read(case[0])
+		_check(got["inflicts"].is_empty() and got["describes"] == [case[1]], "'%s' should use up '%s' and inflict nothing, got %s and %s" % [case[0], case[1], got["describes"], got["inflicts"]])
+		var again := _book.read(case[0], [], [case[1]])
+		_check(not again["ok"] if case[0] == "frozen" else (not again["spent"].is_empty() and again["describes"].is_empty() and again["power"] <= got["power"] and case[1] not in again["types"]), "'%s' should add nothing the second time, got %s" % [case[0], again])
+	_check(_book.read("fiery dragon")["inflicts"].has("burn") and _book.read("ice dragon")["inflicts"].keys() == ["stun"] and _book.read("ice dragon")["describes"].is_empty(), "a dragon is a creature of its own, whatever describes it")
+	_check(_book.read("red dragon", [], ["fire"])["spent"].is_empty() and _book.read("big huge anvil")["power"] == _book.read("huge anvil")["power"], "colors are free, and saying big twice changes nothing")
+	_check(_book.marks("flaming turtle", [], ["fire"])[0][2] == "used", "a used describing word should turn grey")
+
+	# Every wish stays inside its own range and lands great hits as often as it says. A full
+	# bar beats two halves for most wishes, and always for epic ones.
+	var worth := {}
+	var ranges := {}
+	for id: String in _book.wishes:
+		var wish: Dictionary = _book.wishes[id]
+		_check(int(wish["rank"]) in [1, 2, 3, 4] and wish["hits"][0] < wish["hits"][1] and wish["great"] >= 0.1 and wish["great"] <= 0.5, "%s needs a rank, a range and odds" % id)
+		if wish.get("kind", "attack") != "attack":
+			continue
+		var kind := "all" if wish.get("all", false) or wish.get("many", false) else "attack"
+		ranges["%s %s" % [wish["hits"], wish["great"]]] = true
+		var idea := {"hits": wish["hits"], "great": wish["great"], "power": 1.0, "hits_all": kind == "all"}
+		for i in 30:
+			var rolled := Battle.roll(idea, kind, 1.0)
+			_check(rolled[0] >= wish["hits"][0] - 0.01 and rolled[0] <= wish["hits"][1] + 0.01, "%s rolled %s outside %s" % [id, rolled[0], wish["hits"]])
+		# Worked out rather than rolled, so luck can't change the answer.
+		var usual := float(wish["great"]) * 5.0 / 6.0 + (1.0 - float(wish["great"])) / 3.0
+		var full := lerpf(wish["hits"][0], wish["hits"][1], usual)
+		var half := lerpf(Battle.WEAKENED[kind][0], Battle.WEAKENED[kind][1], usual)
+		var rank := int(wish["rank"])
+		var score: Array = worth.get_or_add(rank, [0, 0])
+		score[0] += int(full > half * 2)
+		score[1] += 1
+	_check(ranges.size() > 300, "wishes should feel different, there are only %d ranges" % ranges.size())
+	_check(worth[2][0] > worth[2][1] * 0.95 and worth[3][0] == worth[3][1] and worth[4][0] == worth[4][1], "a full bar should usually beat two halves: %s" % worth)
+	var greats := 0
+	for i in 2000:
+		greats += int(Battle.roll(_book.read("dagger"), "attack", 1.0)[1])
+	_check(absf(greats / 2000.0 - _book.read("dagger")["great"]) < 0.04, "a dagger should land great hits as often as it says")
+	print("Wishes worth more at a full bar than at two halves, by rank: %s, %d different ranges" % [worth, ranges.size()])
+
 	var words := 0
 	var seen := {}
 	for id: String in _book.wishes:
 		var entry: Dictionary = _book.wishes[id]
 		_check(entry.has("effect"), id + " needs an effect")
+		for status: String in entry.get("inflicts", {}):
+			_check(Battle.STATUS_WORDS.has(status) and entry["inflicts"][status] > 0.0 and entry["inflicts"][status] < 1.0, "%s: %s should be a chance" % [id, status])
 		for look: Dictionary in [entry] + entry.get("variants", []):
 			for key in ["effect", "extra", "impact", "on_hero", "flight", "muzzle"]:
 				_check(not look.has(key) or ResourceLoader.exists("res://assets/effects/%s.png" % look[key]), "%s: no art for %s" % [id, look.get(key, "")])
@@ -118,16 +216,633 @@ func _check_wishes() -> void:
 			seen[word] = id
 			var got := _book.read(word)
 			_check(got["id"] == id, "'%s' alone became '%s', expected '%s'" % [word, got["id"], id])
-	_check(_book.ghost("a giant ham", _book.suggest("a giant ham")) == "mer", "the rest of the word should show")
+	for case: Array in [["arcan", "e"], ["a giant hamme", "r"], ["black hol", "e"], ["lightni", "ng"], ["arcane", ""], ["ice breath", ""], ["arc", ""], ["arca", ""], ["ham", ""], ["drag", ""], ["fire", ""], ["", ""]]:
+		_check(_book.ghost(case[0]) == case[1], "'%s' should be finished with '%s', got '%s'" % [case[0], case[1], _book.ghost(case[0])])
+	for case: Array in [["magma", ""], ["corsair", "pirates"], ["a giant puma", "lion"], ["dragn", "dragon"], ["basalt ", "lava"], ["arcane", ""], ["hamm", ""], ["pum", ""], ["airplane", ""], ["qwxzjk", ""], ["fire", ""], ["ice breath", ""]]:
+		_check(_book.similar(case[0]) == case[1], "'%s' should suggest '%s', got '%s'" % [case[0], case[1], _book.similar(case[0])])
+	_check(_book.similar("puma", ["lion"]) == "" and _book.swap_last("a giant puma", "lion") == "a giant lion ", "a similar word should replace what was typed, unless it's used")
+	for word: String in _book._similar:
+		_check(_book._word_to_wish.has(_book._similar[word]) and not _book._knows(word), "'%s' in similar.json is already known, or leads nowhere" % word)
+		_check(_book.read(word)["ok"], "'%s' should work as '%s'" % [word, _book._similar[word]])
+	for word: String in _book._word_to_wish:
+		for i in range(1, word.length()):
+			_check(_book.ghost(word.left(i)).length() <= maxi(1, word.length() / 4 + 1), "'%s' gives away too much" % word.left(i))
 	_check(_book.finish("fire") == "fire" and _book.finish("qwx") == "qwx", "finish should only complete real words")
-	_check(_book.marks("Fire hammer!", ["hammer"]) == [[0, 4, "known"], [5, 6, "used"]], "used words should be marked, got %s" % [_book.marks("Fire hammer!", ["hammer"])])
-	_check("hammer" not in _book.suggest("ham", [], ["hammer"]), "used wishes shouldn't be suggested")
+	_check(_book.marks("Fire hammer!", ["hammer"]) == [[0, 4, "rank2"], [5, 6, "used"]], "used words should be marked, got %s" % [_book.marks("Fire hammer!", ["hammer"])])
+	_check(_book.ghost("hamme", ["hammer"]) == "", "used wishes shouldn't be finished")
 	var started := Time.get_ticks_usec()
 	for text in ["h", "ha", "ham", "hammx", "zzqxwv", "a giant froz"]:
 		_book.read(text)
-		_book.suggest(text)
+		_book.ghost(text)
+		_book.similar(text)
 		_book.marks(text)
 	print("Wish book: %d wishes, %d words, %.1f ms per letter typed" % [_book.wishes.size(), words, (Time.get_ticks_usec() - started) / 6000.0])
+
+
+## Every boss arrives in its own way, and leaves everything as a battle needs it, whether the
+## player watches or taps.
+func _check_entrances() -> void:
+	for id: String in ["treant", "widow", "warchief"]:
+		if not ResourceLoader.exists(Roster.ENEMIES[id]["art"] + "/idle.png"):
+			continue
+		for taps in [false, true]:
+			_start_run(1)
+			Run.fight = [id, "slime"]
+			Run.fight_kind = "boss"
+			var battle: Battle = load("res://scenes/battle.tscn").instantiate()
+			add_child(battle)
+			var boss := battle.enemies[0]
+			_check(not battle._hud.visible and boss.bare and not battle.enemies[1].visible and Sounds._track == "", "%s should have the screen to itself, and silence" % id)
+			var began := Engine.get_process_frames()
+			if taps:
+				await get_tree().create_timer(0.5).timeout
+				await _tap(Vector2(200, 100))
+			await _until(func() -> bool: return not battle.busy)
+			var lasted := (Engine.get_process_frames() - began) / 60.0
+			# Someone may raise a guard first, which takes a moment.
+			_check(lasted < (2.6 if taps else 9.5) and (taps or lasted > 4.0), "%s's entrance lasted %.1f seconds%s" % [id, lasted, " with a tap" if taps else ""])
+			await get_tree().create_timer(0.6).timeout
+			_check(Sounds._track == "boss" and battle._hud.visible, "%s's music and the menu should be there after it" % id)
+			for who: Fighter in [battle.hero] + battle.enemies:
+				_check(who.visible and not who.bare and who.position == who.home and who.modulate == Color.WHITE and who.sprite.position == Vector2.ZERO and who.sprite.material.shader.code == Fighter.FLASH, "%s should stand ready after %s arrives" % [who.title, id])
+			_check(not boss.symbols().is_empty(), "%s should show what it plans" % id)
+			battle.queue_free()
+			await get_tree().process_frame
+	for text: String in ["The Pale Widow", "The Warchief", "Old Bramble"]:
+		_check(BigWords.width(text) < 200, "%s should fit beside its boss, it's %d wide" % [text, BigWords.width(text)])
+	print("Entrances: checked")
+
+
+## The diary of battles for tuning: off in tests, and complete when it's on.
+func _check_log() -> void:
+	_start_run(5)
+	Run.fight = ["mossling", "slime"]
+	Run.fight_kind = "battle"
+	Run.charge = 1.0
+	_check(not BattleLog.new().on, "tests shouldn't write in the player's log")
+	var path := "user://test_log_%d.log" % OS.get_process_id()
+	var full := FileAccess.open(path, FileAccess.WRITE)
+	full.store_string("x".repeat(BattleLog.MAX_SIZE + 1))
+	full.close()
+	BattleLog.testing = true
+	BattleLog.path = path
+	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
+	add_child(battle)
+	await battle.player_turn
+	var moss := battle.enemies[0]
+	_lower_guards(battle)
+	battle.wish("qwxzjk")
+	await battle.player_turn
+	battle.charge = 1.0
+	moss.plan = "venom"
+	battle.wish("river")
+	await battle.player_turn
+	battle.enemies[1].hp = 1
+	battle._aim(battle.enemies[1])
+	battle.attack()
+	await battle.player_turn
+	for foe in battle._alive():
+		foe.hp = 1
+	battle.cast(0)
+	await battle.fight_over
+	await get_tree().process_frame
+	battle._hud.choice_box.buttons.get_child(1).pressed.emit()
+	await get_tree().process_frame
+	var text := FileAccess.get_file_as_string(path)
+	if "--show-log" in OS.get_cmdline_user_args():
+		print(text)
+	for part: String in ["Mossling, Dewdrop", "Path: pack", "Bag: 1 Potion", "Turn 1. Wizard 60 HP, 30 MP, wish 100%", "\"qwxzjk\", which the book doesn't know", "\"river\" is river", "Mossling: venom | Wizard ", "Attack at Dewdrop | Dewdrop ", "Fire Bolt at Mossling | Mossling ", "WON in 3 turns", "- Victory!: You find ", "Take nothing. Picked after "]:
+		_check(part in text, "the battle log should mention '%s'" % part)
+	BattleLog.testing = false
+	_check(text.length() < 5000 and FileAccess.file_exists(path + ".old"), "a long log should start again")
+	for file: String in [path, path + ".old"]:
+		DirAccess.remove_absolute(file)
+	battle.queue_free()
+	await get_tree().process_frame
+
+
+## Every enemy plays out every move that hurts, calls each hit, and stands where it stood.
+func _check_enemy_moves() -> void:
+	Engine.time_scale = 3.0
+	var longest := {}
+	for id: String in Roster.ENEMIES:
+		if not ResourceLoader.exists(Roster.ENEMIES[id]["art"] + "/idle.png"):
+			continue
+		_start_run(1)
+		Run.fight = [id]
+		Run.fight_kind = "battle"
+		var battle: Battle = load("res://scenes/battle.tscn").instantiate()
+		add_child(battle)
+		await battle.player_turn
+		var foe := battle.enemies[0]
+		_check(foe.data.get("way", "") != "", "%s needs a way to attack" % id)
+		for move: String in foe.data["moves"]:
+			_check(foe.does(move) != "" and BattleStory.text({"words": "%s %s" % [foe.title, foe.does(move)], "hits": [[battle.hero, 5, false], [battle.hero, 5, false]], "gains": [], "notes": [], "missed": false}).length() < 75, "%s needs short words for %s" % [id, move])
+			if move in ["guard", "heal", "rally", "hex"]:
+				continue
+			for misses: bool in [false, true]:
+				battle.hero.hp = 60
+				battle.hero.aloft = 1.0 if misses else 0.0
+				var hits := [0]
+				var began := Engine.get_process_frames()
+				await battle._foes.blow(foe, move, battle.hero, misses, func() -> bool:
+					hits[0] += 1
+					_check(foe.is_away and foe.symbols().is_empty(), "%s's health bar shouldn't come along to %s" % [id, move])
+					return not misses)
+				await battle._foes.leave()
+				var lasted := (Engine.get_process_frames() - began) / 20.0
+				longest[move] = maxf(longest.get(move, 0.0), lasted)
+				_check(hits[0] == int(Roster.MOVES[move].get("hits", 1)), "%s should hit %d times with %s, got %d" % [id, Roster.MOVES[move].get("hits", 1), move, hits[0]])
+				_check(lasted > 1.2 and lasted < (6.0 if move == "slam" else 4.4), "%s takes %.1f seconds for %s" % [id, lasted, move])
+				await get_tree().create_timer(0.6).timeout
+				_check(foe.position == foe.home and foe.sprite.position == Vector2.ZERO and foe.sprite.scale == Vector2.ONE and foe.sprite.rotation == 0.0 and not foe.sprite.flip_h and foe.sprite.offset == -Vector2(foe.data["feet"]) and foe.z_index == 0 and foe.visible and not foe.is_away, "%s should stand as before after %s" % [id, move])
+				_check(is_equal_approx(Engine.time_scale, 3.0) and battle.hero.modulate == Color.WHITE and battle.hero.sprite.offset == -Vector2(battle.hero.data["feet"]), "%s with %s should leave time and the wizard alone" % [id, move])
+			battle.hero.aloft = 0.0
+		battle.queue_free()
+		await get_tree().process_frame
+	Engine.time_scale = 1.0
+	print("Enemy moves: checked. The longest, in seconds: %s" % longest)
+
+
+## Flying: nothing reaches the wizard for one turn, or only half of it when the wish is weak.
+func _check_flying() -> void:
+	Engine.time_scale = 4.0
+	for text: String in ["fly", "I want to fly", "let me fly", "levitate", "make me fly away", "wings", "flying"]:
+		_check(_book.read(text)["id"] == "wings" and _book.read(text)["kind"] == "fly", "'%s' should make the wizard fly, got %s" % [text, _book.read(text)["id"]])
+	_check(_book.read("flying dagger")["id"] == "dagger" and _book.read("winged horse")["kind"] == "attack", "flying things are still things")
+	_start_run(1)
+	Run.fight = ["mossling", "weaver"]
+	Run.fight_kind = "battle"
+	Run.charge = 1.0
+	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
+	add_child(battle)
+	await battle.player_turn
+	battle.enemies[0].plan = "venom"
+	battle.enemies[1].plan = "web"
+	battle.wish("fly")
+	await _until(func() -> bool: return battle.hero.aloft > 0.0)
+	_check(battle.hero.aloft == 1.0 and battle.hero.sprite.position.y < -50.0, "a full wish should lift the wizard out of reach")
+	await battle.player_turn
+	_check(battle.hero.hp == 60 and battle.hero.poison == 0 and battle.hero.web == 0, "nothing should reach a flying wizard, got %d HP" % battle.hero.hp)
+	_check("out of reach" in battle._hud.words(), "the story should say why nothing hit: '%s'" % battle._hud.words())
+	_check(battle.hero.aloft == 0.0 and battle.hero.sprite.position.y == 0.0, "the wizard should be back on the ground")
+	battle.enemies[0].plan = "attack"
+	battle.enemies[1].plan = "attack"
+	battle.defend()
+	await battle.player_turn
+	_check(battle.hero.hp < 60, "flying should only last a turn")
+	# A weak wish only lifts them halfway.
+	Run.used_wishes.clear()
+	battle.charge = Battle.WISH_READY
+	battle.wish("fly")
+	await _until(func() -> bool: return battle.hero.aloft > 0.0)
+	_check(is_equal_approx(battle.hero.aloft, Battle.FLY_WEAK), "a weak wish should dodge half the time, got %.2f" % battle.hero.aloft)
+	var dodged := 0
+	for i in 400:
+		dodged += int(battle._dodges())
+	_check(absi(dodged - 200) < 50, "about half should miss, got %d of 400" % dodged)
+	battle.queue_free()
+	await get_tree().process_frame
+	Engine.time_scale = 1.0
+	print("Flying: checked")
+
+
+## The hero with no plan: hits everyone hard, makes the rest furious, and is remembered.
+func _check_leeroy() -> void:
+	Engine.time_scale = 4.0
+	for text: String in ["leeroy jenkins", "LEEROY JENKINS", "Leeeeeeeroy Jenkins!", "leroy jenkins", "LEEEEEROOOOOY"]:
+		_check(_book.read(text)["id"] == "leeroy", "'%s' should be heard, got %s" % [text, _book.read(text)["id"]])
+	var had := Run.max_mana()
+	_start_run(1)
+	Run.fight = ["mossling", "mossling"]
+	Run.fight_kind = "battle"
+	Run.charge = 1.0
+	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
+	add_child(battle)
+	await battle.player_turn
+	_lower_guards(battle)
+	for foe in battle.enemies:
+		foe.max_hp = 500
+		foe.hp = 500
+	battle.wish("leeroy jenkins")
+	await battle.player_turn
+	_check(battle.enemies.all(func(foe: Fighter) -> bool: return foe.hp <= 500 - 30 and foe.power == Battle.MAX_POWER), "he should hurt everyone and make them furious")
+	_check(Progress.deeds == ["leeroy"] and Run.max_mana() == had + 1, "the deed should give 1 MP for good")
+	_check("furious" in battle._story.lines.map(BattleStory.text).reduce(func(all: String, line: String) -> String: return all + line, ""), "the story should warn about it")
+	Run.used_wishes.clear()
+	_check(not Progress.earn("leeroy") and Run.max_mana() == had + 1, "a deed only counts once")
+	battle.queue_free()
+	await get_tree().process_frame
+	Progress.deeds.clear()
+	Engine.time_scale = 1.0
+	print("Leeroy: checked")
+
+
+## Who it's for comes after what it is: attacks, spells and wishes ask, unless there's only one.
+func _check_targets() -> void:
+	Engine.time_scale = 3.0
+	get_window().size = SAFE_SCREEN
+	_start_run(1)
+	Run.fight = ["mossling", "goblin"] if ResourceLoader.exists(Roster.ENEMIES["goblin"]["art"] + "/idle.png") else ["mossling", "slime"]
+	Run.fight_kind = "battle"
+	Run.spells.assign([0, 2, 8])
+	Run.items.assign([1, 1, 0])
+	Progress.weaknesses = {"mossling": ["fire"]}
+	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
+	add_child(battle)
+	await battle.player_turn
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hud := battle._hud
+	var other: Fighter = battle.enemies[1]
+	var where := func(foe: Fighter) -> Vector2: return foe.get_global_transform_with_canvas() * Vector2(0, -foe.body_height)
+	await _tap(hud.menu.get_child(0).get_global_rect().get_center())
+	await get_tree().create_timer(0.8).timeout
+	_check(not battle.busy and hud._prompt.is_visible_in_tree() and "Attack" in hud._question.text, "Attack should ask who it's for")
+	_check(hud._tags.size() == 2 and battle.enemies.all(func(foe: Fighter) -> bool: return foe.targeted), "every enemy should be named and pointed at")
+	var said := hud._tags[0].find_children("*", "Label", true, false).map(func(label: Label) -> String: return label.text.replace("\n", " "))
+	_check(said == ["Mossling", "Weak to fire"], "a tag should tell what's known, got %s" % [said])
+	for tag in hud._tags:
+		_check(get_viewport().get_visible_rect().encloses(tag.get_global_rect()) and not tag.get_global_rect().intersects(hud._bottom.get_global_rect()), "a tag should be on the screen, at %s" % tag.get_global_rect())
+	await _tap(where.call(other))
+	_check(battle.busy and battle.target == other and not battle._then.is_valid(), "a tap should pick the enemy")
+	await battle.player_turn
+	_check(hud._tags.all(func(tag: Variant) -> bool: return not is_instance_valid(tag)) and not battle.enemies[0].targeted and hud.menu.visible, "names and arrows should go again")
+	# A spell for one asks, and Back leads to the spells. One for everyone starts at once.
+	battle.mana = 30
+	battle._refresh()
+	await hud.show_menu("spells")
+	await _tap(hud.cards.get_child(0).get_global_rect().get_center())
+	await get_tree().create_timer(0.8).timeout
+	_check(battle._then.is_valid() and "Fire Bolt" in hud._question.text and not battle.busy, "Fire Bolt should ask who it's for")
+	await _tap(hud._prompt.get_child(1).get_global_rect().get_center())
+	await get_tree().create_timer(0.8).timeout
+	_check(hud.cards.is_visible_in_tree() and not battle._then.is_valid() and battle.mana == 30, "Back should lead to the spells again, for free")
+	await _tap(hud.cards.get_child(1).get_global_rect().get_center())
+	_check(battle.busy, "Thunder hits everyone, so it shouldn't ask")
+	await battle.player_turn
+	await hud.show_menu("items")
+	_check(hud.cards.get_child_count() == 2 and "heal" in hud.cards.get_child(0).find_children("*", "Label", true, false)[-1].text, "items should say what they do")
+	await _tap(hud._list.get_child(1).get_global_rect().get_center())
+	# Only one left: nothing to ask.
+	battle.enemies[0].hp = 0
+	battle._on_chosen("attack", 0)
+	_check(battle.busy and battle.target == other, "with one enemy left, Attack should just attack")
+	await battle.player_turn
+	battle.queue_free()
+	await get_tree().process_frame
+	Progress.weaknesses = {}
+	get_window().size = Vector2i(2622, 1206)
+	Engine.time_scale = 1.0
+	print("Targets: checked")
+
+
+## Whoever is hit, and however tall they are: the numbers and words over them can be read, and
+## so can their name and what they plan. On an iPhone, and in a window on a computer.
+func _check_hit_text() -> void:
+	Engine.time_scale = 3.0
+	var groups: Array = []
+	for level: String in ["early", "late", "elite", "mini"]:
+		groups.append_array(Roster.GROUPS[level])
+	for boss: String in Roster.HELPERS:
+		groups.append_array(Roster.HELPERS[boss].map(func(helper: String) -> Array: return [boss, helper]))
+	groups = groups.filter(func(group: Array) -> bool: return group.all(func(id: String) -> bool: return ResourceLoader.exists(Roster.ENEMIES[id]["art"] + "/idle.png")))
+	for screen: Array in [[Vector2i(2622, 1206), Vector2(36, 13)], [Vector2i(1572, 723), Vector2.ZERO]]:
+		get_window().size = screen[0]
+		ScreenScale.pretend = screen[1]
+		for group: Array in groups:
+			_start_run(1)
+			Run.fight = group
+			Run.fight_kind = "battle"
+			var battle: Battle = load("res://scenes/battle.tscn").instantiate()
+			add_child(battle)
+			await battle.player_turn
+			var hud := battle._hud
+			var view := get_viewport().get_visible_rect().grow_individual(-screen[1].x, 0, -screen[1].x, 0)
+			var who := " and ".join(group)
+			var hint := func(foe: Fighter) -> Rect2: return foe.symbols()[-1][0]
+			for foe in battle.enemies:
+				foe.max_hp = 500
+				foe.hp = 500
+				foe.plan = "attack"
+				foe.plan_hidden = false
+				# With everything known, the tags are as big as they get.
+				Progress.weaknesses[foe.id] = foe.weak
+				Progress.immunities[foe.id] = foe.data.get("open", {}).keys().filter(func(status: String) -> bool: return foe.data["open"][status] <= 0.0)
+			await hud.show_menu("target")
+			await get_tree().process_frame
+			for tag: FoeTag in hud._tags:
+				var at := tag.get_global_rect()
+				_check(view.encloses(at) and absf(at.get_center().x - tag.foe.position.x) < 46, "%s: the tag of %s should be over it, at %s" % [who, tag.foe.title, at])
+				for other: FoeTag in hud._tags:
+					_check(other == tag or not at.intersects(other.get_global_rect()), "%s: the tags shouldn't overlap" % who)
+				for foe in battle.enemies:
+					_check(not at.intersects(hint.call(foe)), "%s: the tag of %s shouldn't cover what %s plans" % [who, tag.foe.title, foe.title])
+			await hud.show_menu()
+			hud.tell(range(2).map(func(_i: int) -> Array: return ["You cast Thunder: The Pale Widow 16!, Mossling 12! Overload! The Pale Widow is stunned.", Color.WHITE]))
+			await get_tree().process_frame
+			for foe in battle.enemies:
+				var at: Rect2 = hint.call(foe)
+				_check(view.encloses(at), "%s: what %s plans should be on the screen, at %s" % [who, foe.title, at])
+				for part: Control in [hud.gear, hud.story_button, hud._message_box]:
+					_check(not at.intersects(part.get_global_rect()), "%s: what %s plans shouldn't be behind anything, at %s" % [who, foe.title, at])
+			if group[0] in Roster.HELPERS:
+				battle._said.clear()
+				battle._speak(battle.enemies[0], "meet")
+				await get_tree().process_frame
+				await get_tree().process_frame
+				var bubble: SpeechBubble = hud._root.get_children().filter(func(part: Node) -> bool: return part is SpeechBubble)[0]
+				_check(view.encloses(bubble.get_global_rect()) and not bubble.get_global_rect().intersects(hint.call(battle.enemies[0])), "%s: words shouldn't cover the plan, at %s" % [who, bubble.get_global_rect()])
+				await hud.show_menu("target")
+				_check(not bubble.visible, "%s: nobody should talk over the names" % who)
+				await hud.show_menu()
+				_check(bubble.visible, "%s: it should go on talking when they're gone" % who)
+			# The most that can come at once, and another hit right after it.
+			battle.busy = true
+			hud.hide_menu()
+			Progress.weaknesses = {}
+			battle._story.you("You wish: \"an enormous army of flaming skeletons\"")
+			await get_tree().process_frame
+			for foe in battle.enemies:
+				battle._strike(foe, 40.0, [foe.weak[0]], false, true)
+				# A combo is only named once, however many it hits.
+				if foe == battle.enemies[0]:
+					battle._float(foe, "Deep freeze!", "a8ecff", 20, HitText.TITLE)
+				# No wish does more than two of these.
+				for status: String in ["burn", "stun"]:
+					battle._afflict(foe, status, 1.0)
+			var kinds := {}
+			for id: String in group:
+				kinds[id] = true
+			_check(battle._numbers.texts.size() == group.size() * 3 + kinds.size() + 1, "%s: everything should be told, there are %d texts" % [who, battle._numbers.texts.size()])
+			for i in 45:
+				if i == 8:
+					for foe in battle.enemies:
+						battle._strike(foe, 40.0, [], false, true)
+				if i == 16:
+					battle._story.news("New combo: Deep freeze! Ice locks the wet in place.")
+				await get_tree().process_frame
+				if i % 3 > 0:
+					continue
+				for text in battle._numbers.texts:
+					var at := battle._numbers.room(text)
+					# It may start a little lower, before it rises.
+					_check(view.encloses(at) and text["box"].end.y < hud._bottom.position.y and absf(at.get_center().x - text["who"].position.x) < 46, "%s: '%s' should be over %s, at %s" % [who, text["words"], text["who"].title, at])
+					# A new line above takes a moment to make way for.
+					_check(at.position.y >= hud.roof(at.position.x, at.end.x) or i in range(16, 26), "%s: '%s' shouldn't be behind anything, at %s" % [who, text["words"], at])
+					for other in battle._numbers.texts:
+						_check(is_same(other, text) or not text["box"].intersects(other["box"]) or i in range(16, 26), "%s: '%s' and '%s' shouldn't overlap" % [who, text["words"], other["words"]])
+			battle.queue_free()
+			await get_tree().process_frame
+	Progress.weaknesses = {}
+	Progress.immunities = {}
+	ScreenScale.pretend = Vector2.ZERO
+	get_window().size = Vector2i(2622, 1206)
+	Engine.time_scale = 1.0
+	print("Hit text: checked for %d groups" % groups.size())
+
+
+## The pause menu stops everything, and leads out of a run.
+func _check_pause() -> void:
+	get_window().size = SAFE_SCREEN
+	_start_run(1)
+	Run.fight = ["slime"]
+	Run.fight_kind = "battle"
+	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
+	add_child(battle)
+	await battle.player_turn
+	var menu := battle._hud.pause_menu
+	menu.process_mode = Node.PROCESS_MODE_ALWAYS
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	battle.process_mode = Node.PROCESS_MODE_PAUSABLE
+	battle.attack()
+	menu.open()
+	await get_tree().process_frame
+	var at := battle.hero.position
+	for i in 40:
+		await get_tree().process_frame
+	_check(get_tree().paused and menu.visible and battle.hero.position == at, "everything should stand still while it's open")
+	_check(get_viewport().get_visible_rect().encloses(menu._panel.get_global_rect()), "the pause menu should fit, it's at %s" % menu._panel.get_global_rect())
+	Progress.set_music(0.0)
+	Progress.set_sounds(0.5)
+	_check(AudioServer.is_bus_mute(AudioServer.get_bus_index("Music")) and not AudioServer.is_bus_mute(AudioServer.get_bus_index("Sounds")) and absf(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Sounds")) + 6.0) < 0.1, "both volumes should work by themselves")
+	var dial: VolumeDial = menu._column.get_child(1)
+	await _tap(dial.get_global_rect().position + Vector2(VolumeDial.FIRST + VolumeDial.STEP * 6.5, 10))
+	_check(is_equal_approx(Progress.music_volume, 0.7), "a tap on the seventh bar should set the music to 7, got %.1f" % Progress.music_volume)
+	Progress.set_music(1.0)
+	Progress.set_sounds(1.0)
+	menu.close()
+	_check(not get_tree().paused, "closing it should let the battle go on")
+	await battle.player_turn
+	Progress.shake_on = false
+	battle._show.shake(9.0)
+	for i in 5:
+		await get_tree().process_frame
+		_check(battle._stage.position == Vector2.ZERO, "nothing should shake once that's off")
+	Progress.shake_on = true
+	menu.open()
+	menu._ask_to_give_up()
+	await get_tree().process_frame
+	_check(Run.active, "giving up should ask first")
+	menu._column.get_child(-1).get_child(0).pressed.emit()
+	_check(not Run.active and Run.ending == "gave_up" and not get_tree().paused, "giving up should end the run")
+	process_mode = Node.PROCESS_MODE_INHERIT
+	battle.queue_free()
+	await get_tree().process_frame
+	get_window().size = Vector2i(2622, 1206)
+	print("Pause: checked")
+
+
+## Tips come once and give nothing away. Enemies who can talk do so at the right moments.
+func _check_tips_and_talk() -> void:
+	Engine.time_scale = 3.0
+	get_window().size = SAFE_SCREEN
+	for tip: String in TipNote.TIPS:
+		var words: String = TipNote.TIPS[tip].to_lower()
+		_check(["combo", "wet", "chill", "tree", "burn it", "leeroy"].all(func(secret: String) -> bool: return secret not in words), "the tip '%s' gives something away" % tip)
+	Progress.tips = []
+	_start_run(1)
+	Run.fight = ["mossling", "slime"]
+	Run.fight_kind = "battle"
+	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
+	add_child(battle)
+	await battle.player_turn
+	await get_tree().process_frame
+	var note := battle._hud.tip
+	_check(note.visible and "fears" in note._words.text and Progress.tips == ["weakness"], "the first battle should bring a tip, got %s" % [Progress.tips])
+	_check(get_viewport().get_visible_rect().encloses(note.get_global_rect()), "a tip should fit the screen, it's at %s" % note.get_global_rect())
+	battle.attack()
+	await battle.player_turn
+	_check(Progress.tips.count("weakness") == 1 and "hint" in Progress.tips, "each tip should come once, and another the next turn, got %s" % [Progress.tips])
+	battle.queue_free()
+	await get_tree().process_frame
+	Progress.tips = TipNote.TIPS.keys()
+	var voices: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/voices.json"))
+	for id: String in voices:
+		_check(Roster.ENEMIES.has(id), "%s speaks but doesn't exist" % id)
+		for when: String in voices[id]:
+			_check(when in ["meet", "alone", "half", "winning", "last"], "%s has lines for '%s', which never comes" % [id, when])
+			for line: String in voices[id][when]:
+				_check(line.length() <= 50 and line[-1] in ".?!", "'%s' is too long for a bubble, or not finished" % line)
+	_start_run(1)
+	Run.fight = ["treant", "slime"]
+	Run.fight_kind = "boss"
+	battle = load("res://scenes/battle.tscn").instantiate()
+	add_child(battle)
+	await battle.player_turn
+	await get_tree().process_frame
+	var boss := battle.enemies[0]
+	var bubbles := func() -> Array: return battle._hud._root.get_children().filter(func(part: Node) -> bool: return part is SpeechBubble)
+	_check(battle._said[boss] == ["meet"] and bubbles.call().size() == 1, "a boss should have something to say when you meet")
+	_check(get_viewport().get_visible_rect().encloses(bubbles.call()[0].get_global_rect()), "a bubble should stay on the screen, it's at %s" % bubbles.call()[0].get_global_rect())
+	await get_tree().create_timer(6.0).timeout
+	_check(bubbles.call().is_empty(), "words should fade")
+	_check(not battle._speak(boss, "meet") and not battle._speak(battle.enemies[1], "meet"), "nobody says the same twice, and slimes don't talk")
+	boss.hp = int(boss.max_hp * 0.4)
+	battle.defend()
+	await battle.player_turn
+	_check("half" in battle._said[boss], "a boss should speak up at half health, said %s" % [battle._said[boss]])
+	battle.queue_free()
+	await get_tree().process_frame
+	get_window().size = Vector2i(2622, 1206)
+	Engine.time_scale = 1.0
+	print("Tips and talk: checked")
+
+
+## The map can be looked at while choosing a reward, and every run ends on a screen that fits.
+func _check_look_and_end() -> void:
+	get_window().size = SAFE_SCREEN
+	_start_run(3)
+	Run.walk_to(Run.here()["next"][0])
+	Run.fight = ["slime"]
+	Run.fight_kind = "battle"
+	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
+	add_child(battle)
+	await battle.player_turn
+	battle.enemies[0].hp = 1
+	battle.attack()
+	var box := battle._hud.choice_box
+	await _until(func() -> bool: return box.visible)
+	await get_tree().process_frame
+	var gold := Run.gold
+	var offered := box.cards.get_children().map(func(card: WareCard) -> Dictionary: return card.ware)
+	var here := Run.at
+	box.buttons.get_child(0).pressed.emit()
+	await get_tree().process_frame
+	var maps := battle.find_children("*", "MapScreen", true, false)
+	_check(maps.size() == 1 and maps[0].looking and not maps[0].orb.visible, "See the map should show it, to look at")
+	if maps.size() == 1:
+		maps[0]._on_stop_pressed(maps[0]._stops[maps[0].choices()[0]])
+		_check(Run.at == here, "nobody walks while only looking")
+		maps[0].looked.emit()
+	await _until(func() -> bool: return box.visible)
+	_check(Run.gold == gold and box.cards.get_children().map(func(card: WareCard) -> Dictionary: return card.ware) == offered, "the same rewards should still be there")
+	battle.queue_free()
+	await get_tree().process_frame
+
+	for ending: String in ["lost", "won", "gave_up"]:
+		Progress.wishes = _book.wishes.keys().filter(func(id: String) -> bool: return "fire" in _book.wishes[id]["types"]).slice(0, 12)
+		_start_run(3)
+		while Run.here()["col"] < {"lost": 13, "won": 14, "gave_up": 1}[ending]:
+			Run.walk_to(Run.here()["next"].filter(func(id: int) -> bool: return Run.stops[id]["kind"] != "blocked")[0])
+		Run.tally.merge({"seconds": 5025.0, "turns": 147, "beaten": 21, "new_wishes": 14, "best": 189, "best_by": "\"a giant frozen hammer of certain doom\"", "gold": 1143, "by": "Elder Mossling"}, true)
+		Run.tally["before"]["embers"] = 9
+		Run.ending = ending
+		Run.active = false
+		var end: RunEnd = load("res://scenes/end.tscn").instantiate()
+		add_child(end)
+		await get_tree().create_timer(6.5).timeout
+		_check(get_viewport().get_visible_rect().encloses(end._panel.get_global_rect()), "the end of a run should fit when %s, it's at %s" % [ending, end._panel.get_global_rect()])
+		var words := end.find_children("*", "Label", true, false).map(func(label: Label) -> String: return label.text)
+		_check("83:45" in words and "21" in words and "189 with" in " ".join(words), "the end should tell what happened, got %s" % [words])
+		_check(ending != "lost" or "You fell to an Elder Mossling at stop 13 of 14." in words, "it should tell where it ended, got %s" % [words])
+		_check(end.find_children("*", "Button", true, false).size() == 2, "there should be two ways on")
+		for label: Label in end.find_children("*", "Label", true, false):
+			for line in label.text.split("\n"):
+				_check(FitText.width(line, label.get_theme_font_size("font_size")) <= end._panel.size.x - 10, "'%s' should fit" % line)
+		end.queue_free()
+		await get_tree().process_frame
+	Progress.wishes = []
+	get_window().size = Vector2i(2622, 1206)
+	print("Looking ahead and endings: checked")
+
+
+## Every place has a scene, and its words and choices fit a phone.
+func _check_scenes() -> void:
+	get_window().size = SAFE_SCREEN
+	_start_run(1)
+	var events: Array = JSON.parse_string(FileAccess.get_file_as_string(MapScreen.EVENTS))
+	for place: String in ["camp", "shop", "loot"] + events.map(func(event: Dictionary) -> String: return event["id"]):
+		_check(EventScene.NIGHT.has(place), "%s needs a scene" % place)
+		var about := events.filter(func(event: Dictionary) -> bool: return event["id"] == place)
+		var scene := EventScene.new(place, about[0]["title"] if not about.is_empty() else "A place")
+		add_child(scene)
+		var asks := [["Words.", ["Yes", "No"]]]
+		if not about.is_empty():
+			asks = [[about[0]["text"], about[0]["choices"].map(func(choice: Dictionary) -> String: return choice["label"])]]
+			for choice: Dictionary in about[0]["choices"]:
+				asks.append([choice["say"] + "\n+20 HP,  -10 MP,  Wish +50%", ["Continue"]])
+		for ask: Array in asks:
+			scene.ask(ask[0], ask[1])
+			await get_tree().process_frame
+			await get_tree().process_frame
+			_check(get_viewport().get_visible_rect().encloses(scene._panel.get_global_rect()) and FitText.width(scene._text.text) <= scene._panel.size.x - 12, "'%s' should fit its scene, the panel is at %s" % [ask[0], scene._panel.get_global_rect()])
+			_check(scene.is_asking() and scene._buttons.get_child_count() == ask[1].size(), "%s should offer its choices" % place)
+			scene.picked.emit(0)
+			_check(not scene.is_asking(), "a choice should count once")
+		scene.react({"hp": 5, "mana": 3, "charge": 0.2, "opened": true})
+		scene.react({"hp": -5})
+		await get_tree().process_frame
+		scene.queue_free()
+		await get_tree().process_frame
+	get_window().size = Vector2i(2622, 1206)
+	print("Scenes: checked")
+
+
+## What happened is told above the battle until the player acts again, and kept in the log.
+func _check_story() -> void:
+	Engine.time_scale = 3.0
+	get_window().size = SAFE_SCREEN
+	_start_run(1)
+	Run.fight = ["mossling", "slime"]
+	Run.fight_kind = "battle"
+	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
+	add_child(battle)
+	await battle.player_turn
+	var hud := battle._hud
+	for foe in battle.enemies:
+		foe.plan = "attack"
+	battle.attack()
+	await battle.player_turn
+	await get_tree().process_frame
+	var told := hud.words()
+	for part: String in ["You strike Mossling: ", "Mossling rams you with its cap: ", "Dewdrop leaps on you: ", " damage."]:
+		_check(part in told, "the story should say '%s', got '%s'" % [part, told])
+	var box := hud._message_box.get_global_rect()
+	_check(box.end.y < 84 and not box.intersects(hud.story_button.get_global_rect()) and not box.intersects(hud._charms.get_global_rect()), "the story should leave room for the fight, it's at %s" % box)
+	await get_tree().create_timer(4.0).timeout
+	_check(hud.words() == told, "the story should stay until the player acts")
+	# Every enemy's health is there in numbers, clear of the buttons and of each other.
+	var bars := battle.enemies.map(func(foe: Fighter) -> Rect2: return foe.get_global_transform_with_canvas() * Rect2(-foe._bar_width() / 2.0, 5, foe._bar_width(), 9))
+	_check(not bars[0].intersects(bars[1]) and bars.all(func(bar: Rect2) -> bool: return bar.end.y <= hud._bottom.position.y and get_viewport().get_visible_rect().encloses(bar)), "health bars should have room: %s, buttons from %d" % [bars, hud._bottom.position.y])
+	await _tap(hud.story_button.get_global_rect().get_center())
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var panel := hud.story_panel
+	_check(panel.visible and panel._list.get_child_count() >= 4 and panel._list.get_child(0).text == "Turn 1", "the scroll should open the battle log")
+	_check(get_viewport().get_visible_rect().encloses(panel._panel.get_global_rect()), "the log should fit the screen, it's at %s" % panel._panel.get_global_rect())
+	for label: Label in panel._list.get_children():
+		_check(FitText.width(label.text) <= panel._list.size.x + 1, "'%s' should fit the log" % label.text)
+	await _tap(hud.story_button.get_global_rect().get_center())
+	_check(not panel.visible, "the scroll should close it again")
+	await _tap(hud.story_button.get_global_rect().get_center())
+	await _tap(Vector2(6, 120))
+	_check(not panel.visible, "a tap beside it should close it too")
+	battle.queue_free()
+	await get_tree().process_frame
+	get_window().size = Vector2i(2622, 1206)
+	Engine.time_scale = 1.0
+	print("Story: checked")
 
 
 ## Makes hundreds of maps and checks that each one can be played.
@@ -135,6 +850,8 @@ func _check_maps() -> void:
 	var kinds := {}
 	var blocked := 0
 	var bosses := {}
+	var ways := 0
+	var fights := 0
 	for map_seed in 400:
 		var stops := RunMap.generate(map_seed)
 		var boss: String = stops.back()["group"][0]
@@ -150,20 +867,39 @@ func _check_maps() -> void:
 				_check(stop["group"].size() in [1, 2], "map %d: %s has %s" % [map_seed, stop["kind"], stop["group"]])
 			if stop["kind"] == "blocked":
 				blocked += 1
-		_check(stops.any(func(stop: Dictionary) -> bool: return stop["col"] == RunMap.REST_COL and stop["kind"] == "camp"), "map %d has no last campfire" % map_seed)
-		var shops := stops.filter(func(stop: Dictionary) -> bool: return stop["kind"] == "shop")
-		_check(shops.size() in [1, 2] and shops.all(func(stop: Dictionary) -> bool: return stop["col"] > 1), "map %d has %d shops" % [map_seed, shops.size()])
-		_check(shops.any(func(stop: Dictionary) -> bool: return stop["col"] > RunMap.MINI_COL and _leads_to(stops, 0, stop["id"])), "map %d has no late shop within reach" % map_seed)
+		for way: Array in _ways(stops, 0):
+			var fights_on_it := way.filter(func(kind: String) -> bool: return kind in ["battle", "elite", "mini"]).size()
+			ways += 1
+			fights += fights_on_it
+			_check(way.size() == RunMap.REST_COL and fights_on_it >= 9 and way.count("shop") == 1 and way[-1] == "camp" and way[RunMap.MINI_COL - 1] == "mini", "map %d has a way with %s" % [map_seed, way])
 	_check(RunMap.generate(7) == RunMap.generate(7), "the same seed should give the same map")
 	var pool: Array = Roster.GROUPS["boss"].filter(func(group: Array) -> bool: return ResourceLoader.exists(Roster.ENEMIES[group[0]]["art"] + "/idle.png"))
 	_check(pool.size() >= 2 and bosses.size() == pool.size(), "every boss should turn up, got %s" % bosses)
 	for id: String in Roster.ENEMIES:
 		var info: Dictionary = Roster.ENEMIES[id]
+		if not ResourceLoader.exists(info["art"] + "/idle.png"):
+			continue  # Phones don't have everyone.
+		var fighter := Fighter.new()
+		fighter.setup(id, info)
+		info = fighter.data
+		fighter.free()
 		for anim: String in info["anims"]:
 			var sheet: String = "%s/%s.png" % [info["art"], anim]
 			if ResourceLoader.exists(info["art"] + "/idle.png"):
 				_check(ResourceLoader.exists(sheet) and int(load(sheet).get_width()) % int(info["cell"].x) == 0 and load(sheet).get_height() == info["cell"].y, "%s doesn't fit its cells" % sheet)
-	print("Maps: 400 checked, %.1f blocked paths each, stops: %s, bosses: %s" % [blocked / 400.0, kinds, bosses])
+	print("Maps: 400 checked, %.1f blocked paths each, %.1f fights on each way to the boss, stops: %s, bosses: %s" % [blocked / 400.0, fights / float(ways), kinds, bosses])
+
+
+## Every way from a stop to the boss without clearing a tree, as the kinds of stops on it.
+func _ways(stops: Array, from: int) -> Array:
+	var all := []
+	for next: int in stops[from]["next"]:
+		var kind: String = stops[next]["kind"]
+		if kind == "boss":
+			return [[]]
+		if kind != "blocked":
+			all.append_array(_ways(stops, next).map(func(rest: Array) -> Array: return [kind] + rest))
+	return all
 
 
 ## Whether a stop can be reached from another without clearing a tree.
@@ -184,7 +920,7 @@ func _check_map_screen() -> void:
 	while not RunMap.generate(map_seed).any(func(stop: Dictionary) -> bool: return stop["kind"] == "blocked" and stop["col"] == 2):
 		map_seed += 1
 	for case: Array in [["fire", "loot"], ["axe", "camp"], ["wings", "clear"], ["love", "clear"], ["ice", "clear"], ["shield", "blocked"]]:
-		Run.start(map_seed)
+		_start_run(map_seed)
 		var tree: int = Run.stops.filter(func(stop: Dictionary) -> bool: return stop["kind"] == "blocked" and stop["col"] == 2)[0]["id"]
 		var before: Dictionary = RunMap.came_from(Run.stops, tree)[0]
 		Run.walk_to(before["id"])
@@ -218,8 +954,7 @@ func _check_map_screen() -> void:
 		_check((Run.at == tree) == (case[0] == "wings"), "only wings should carry you over")
 		if case[0] == "axe":
 			map.travel(tree)
-			await _until(func() -> bool: return map.choice_box.visible)
-			map.choice_box.buttons.get_child(0).pressed.emit()
+			await _answer(map, 0)
 			await _until(func() -> bool: return not map.busy)
 			_check(Run.hp == 30 + MapScreen.CAMP_HEAL and Run.at == tree, "the campfire should heal, got %d" % Run.hp)
 		map.queue_free()
@@ -227,10 +962,75 @@ func _check_map_screen() -> void:
 	print("Map wishes: checked")
 
 
+## The wizard walks at a pace you can follow, the board keeps up, and dragging it only looks.
+func _check_walking() -> void:
+	get_window().size = SAFE_SCREEN
+	_start_run(3)
+	Run.toured = 0
+	var map: MapScreen = load("res://scenes/map.tscn").instantiate()
+	add_child(map)
+	var view := get_viewport().get_visible_rect()
+	var boss: MapStop = map._stops.back()
+	_check(map.busy and view.encloses(boss.get_global_rect()), "a new world should start with its boss, it's at %s" % boss.get_global_rect())
+	var titles := map.get_children().filter(func(part: Node) -> bool: return part is WorldTitle)
+	_check(titles.size() == 1 and ResourceLoader.exists("res://assets/ui/world_%d.png" % Roster.WORLDS.size()), "a new world should show its name")
+	await get_tree().create_timer(8.6).timeout
+	_check(not map.busy and map._scroll == 0.0 and Run.toured == 1 and not is_instance_valid(titles[0]), "then the map should run back to the wizard")
+	var spread := map._stops.map(func(stop: MapStop) -> float: return stop.position.x)
+	_check(spread.max() > view.size.x, "a long map should be wider than a phone")
+	# Dragging from a stop you could go to only moves the board.
+	var next: MapStop = map._stops[map.choices()[0]]
+	var from := next.get_global_rect().get_center()
+	for step: Array in [["down", 0], ["move", -30], ["move", -60], ["up", -60]]:
+		var at := from + Vector2(step[1], 0)
+		if step[0] == "move":
+			var move := InputEventMouseMotion.new()
+			move.position = at
+			move.global_position = at
+			move.relative = Vector2(-30, 0)
+			move.button_mask = MOUSE_BUTTON_MASK_LEFT
+			get_viewport().push_input(move, true)
+		else:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.position = at
+			click.global_position = at
+			click.pressed = step[0] == "down"
+			get_viewport().push_input(click, true)
+		await get_tree().process_frame
+	_check(is_equal_approx(map._scroll, 60.0) and Run.at == 0 and not map.busy, "dragging should move the board and nothing else, moved %d" % map._scroll)
+	# A tap walks there, hop by hop.
+	Run.stops[next.stop["id"]]["kind"] = "event"
+	Run.stops[next.stop["id"]]["group"] = []
+	map._scroll_to(0)
+	var began := Engine.get_process_frames()
+	var spots := {}
+	await _tap(next.get_global_rect().get_center())
+	while map._walking:
+		spots[map._marker.position.x] = true
+		await get_tree().process_frame
+	var lasted := (Engine.get_process_frames() - began) / 60.0
+	_check(lasted > 1.0 and lasted < 4.0 and spots.size() > 25 and Run.at == next.stop["id"], "walking should be something to watch: %.1f seconds, %d places" % [lasted, spots.size()])
+	await _until(func() -> bool: return map.scene != null and map.scene.is_asking())
+	map.queue_free()
+	await get_tree().process_frame
+	# Far along, the map opens where the wizard is.
+	while Run.here()["col"] < RunMap.REST_COL:
+		Run.walk_to(Run.here()["next"].filter(func(id: int) -> bool: return Run.stops[id]["kind"] != "blocked")[0])
+	map = load("res://scenes/map.tscn").instantiate()
+	add_child(map)
+	await get_tree().process_frame
+	_check(view.has_point(map._marker.global_position) and view.encloses(map._stops.back().get_global_rect()), "the map should open where the wizard stands, at %s" % map._marker.global_position)
+	map.queue_free()
+	await get_tree().process_frame
+	get_window().size = Vector2i(2622, 1206)
+	print("Walking: checked")
+
+
 ## Gold, prices and what each thing does when you take it.
 func _check_wares() -> void:
-	Run.start(5)
-	_check(Run.spells == [0] and Run.item_count() <= Run.MAX_ITEMS, "a run starts with one spell and no more items than fit")
+	_start_run(5)
+	_check(Run.spells == [0] and Run.items == [1, 0, 0], "a run starts with one spell and one potion")
 	_check(Wares.rewards("battle").all(func(ware: Dictionary) -> bool: return ware["kind"] == "spell"), "the first win should offer spells")
 	Run.spells.append(1)
 	for kind: String in ["battle", "elite", "mini"]:
@@ -241,7 +1041,8 @@ func _check_wares() -> void:
 			_check(wares.all(func(ware: Dictionary) -> bool: return ware["kind"] != "heal"), "herbs are no use at full health")
 			charms += wares.filter(func(ware: Dictionary) -> bool: return ware["kind"] == "charm").size()
 		_check(absf(charms / 200.0 - Roster.CHARM_CHANCE[kind]) < 0.13, "%s offered %d charms in 200 wins" % [kind, charms])
-	Run.start(5)
+	_start_run(5)
+	Run.items.assign([1, 1, 0])
 	for id in Roster.CHARMS:
 		_check(ResourceLoader.exists(Wares.ICONS + id + ".png"), "no picture for " + id)
 	for ware: Dictionary in [{"kind": "spell", "id": 4}, {"kind": "charm", "id": "oak"}, {"kind": "item", "id": 1}, {"kind": "gold", "amount": 16}, {"kind": "wish", "amount": 0.25}]:
@@ -269,7 +1070,7 @@ func _check_wares() -> void:
 	Run.enter_world(2)
 	_check(Run.world == 2 and Run.stops != old_map and Run.at == 0 and carried == [Run.gold, Run.spells, Run.charms, Run.hp], "a new world shouldn't end the run")
 
-	Run.start(5)
+	_start_run(5)
 	Run.walk_to(1)
 	var shop := Shop.new()
 	_check(shop.wares == Shop.new().wares and shop.wares.size() == 5, "coming back to a shop shouldn't change it")
@@ -291,24 +1092,94 @@ func _check_wares() -> void:
 	print("Wares: checked")
 
 
+## No paths at first. Each is unlocked for good, helps a little, and up to three are offered.
+func _check_paths() -> void:
+	Progress.wishes = []
+	Progress.wins = 0
+	_check(Progress.open_paths().is_empty() and Run.path_choices().is_empty(), "a new player should have no paths, got %s" % [Progress.open_paths()])
+	var fires := _book.wishes.keys().filter(func(id: String) -> bool: return "fire" in _book.wishes[id]["types"])
+	Progress.wishes = fires.slice(0, 11)
+	_check("embers" not in Progress.open_paths() and Progress.path_progress("embers") == [11, 12], "11 fire wishes shouldn't open Embers yet")
+	Progress.wishes = fires.slice(0, 12)
+	_check("embers" in Progress.open_paths(), "12 fire wishes should open Embers")
+	Progress.wishes = _book.wishes.keys().filter(func(id: String) -> bool: return _book.wishes[id].get("style", "") == "summon").slice(0, 10)
+	_check("pack" in Progress.open_paths(), "10 creatures should open the Pack, got %s" % [Progress.path_progress("pack")])
+	Progress.wishes = _book.wishes.keys()
+	Progress.wins = 1
+	_check(Progress.open_paths().size() == Roster.PATHS.size(), "every path should be within reach, got %s" % [Progress.open_paths()])
+	Run.start(12)
+	var dealt := Run.path_choices()
+	_check(dealt.size() == 3 and dealt == Run.path_choices() and dealt[0] != dealt[1] and dealt[1] != dealt[2] and dealt[0] != dealt[2], "three different paths, the same after closing the game, got %s" % [dealt])
+	var hands := {}
+	for map_seed in 40:
+		Run.start(map_seed)
+		hands[str(Run.path_choices())] = true
+	_check(hands.size() > 8, "different runs should deal different paths")
+	Run.choose_path("")
+	_check(Run.spells == Roster.FIRST_SPELLS and Run.path_asked and Run.charm("great") == 0.0, "going without a path should be fine")
+	_check("light" in Progress.open_paths(), "saving the forest should open Light")
+	for id: String in Roster.PATHS:
+		var path: Dictionary = Roster.PATHS[id]
+		var ware := {"kind": "path", "id": id}
+		_check(Wares.icon(ware) != null and Wares.say(ware) != "" and path.has("needs") and path.has("how"), "%s needs a picture, words and something that unlocks it" % id)
+		for number: String in ["great", "arc", "again", "combo", "shadow", "heal", "weak_wish"]:
+			_check(path.get(number, 0.0) <= 0.25, "%s should only help a little" % id)
+		Run.start(3)
+		Run.choose_path(id)
+		_check(Run.spells == [path.get("spell", 0)] and Run.wish_path == id, "%s should start with its own spell" % id)
+	Run.choose_path("light")
+	Run.hp = 20
+	_check(Run.heal(10) == 11, "the Path of Light should heal a little more")
+	Run.charms.assign(["bark"])
+	Run.wish_path = "pack"
+	Run.hp = 20
+	_check(Run.heal(10) == 5, "Iron Bark should heal less")
+	Progress.wishes = []
+	Progress.wins = 0
+	print("Paths: checked")
+
+
 func _check_saving() -> void:
-	Run.start(9)
+	_start_run(9)
 	Run.walk_to(2)
 	Run.gold = 77
+	Run.wish_path = "tide"
 	for ware: Dictionary in [{"kind": "spell", "id": 6}, {"kind": "charm", "id": "quill"}, {"kind": "item", "id": 2}]:
 		Wares.give(ware)
 	var shop := Shop.new()
 	Run.live = true
 	Run.save_run()
 	Run.live = false
-	Run.start(10)
+	_start_run(10)
 	_check(Run.gold == 0 and Run.spells == [0] and Run.charms.is_empty(), "a new run should start without gold or finds")
-	_check(Run.load_run() and Run.gold == 77 and Run.spells == [0, 6] and Run.charms == ["quill"] and Run.items == [1, 1, 1] and Run.at == 2 and Run.world == 1, "a saved run should come back whole")
+	_check(Run.load_run() and Run.gold == 77 and Run.spells == [0, 6] and Run.charms == ["quill"] and Run.items == [1, 0, 1] and Run.at == 2 and Run.world == 1 and Run.wish_path == "tide", "a saved run should come back whole")
 	_check(Shop.new().wares == shop.wares, "loading shouldn't change a shop")
 	var file := FileAccess.open(Run.path, FileAccess.WRITE)
-	file.store_var({"version": Run.VERSION - 1, "hp": 10})
+	file.store_var({"version": Run.OLDEST - 1, "hp": 10})
 	file.close()
-	_check(not Run.load_run(), "a save from an older version should be ignored")
+	_check(not Run.load_run(), "a save from a much older version should be ignored")
+	# A run from just before the update goes on, with its longer map.
+	_start_run(9)
+	Run.live = true
+	Run.save_run()
+	Run.live = false
+	file = FileAccess.open(Run.path, FileAccess.READ)
+	var old: Dictionary = file.get_var()
+	file.close()
+	old["version"] = 7
+	for key: String in ["toured", "path_asked", "tally"]:
+		old.erase(key)
+	for stop: Dictionary in old["stops"]:
+		stop["col"] = int(stop["col"] * 18 / 14.0)
+	file = FileAccess.open(Run.path, FileAccess.WRITE)
+	file.store_var(old)
+	file.close()
+	_check(Run.load_run() and Run.path_asked and Run.toured == 1 and Run.tally["turns"] == 0 and Run.length() == 18, "a run from the version before should go on")
+	var map: MapScreen = load("res://scenes/map.tscn").instantiate()
+	add_child(map)
+	await get_tree().process_frame
+	_check(not map.busy and map._stops.back().position.x < map._wide - 40, "its map should still fit its board")
+	map.queue_free()
 	DirAccess.remove_absolute(Run.path)
 	print("Saving: checked")
 
@@ -316,7 +1187,7 @@ func _check_saving() -> void:
 ## Wins a battle and takes a card with a real tap.
 func _check_rewards() -> void:
 	for kind: String in ["battle", "elite"]:
-		Run.start(1)
+		_start_run(1)
 		Run.walk_to(1)
 		Run.fight = ["slime"]
 		Run.fight_kind = kind
@@ -348,7 +1219,7 @@ func _check_rewards() -> void:
 
 	# Every charm that works in battle, and the most spells anyone can know.
 	get_window().size = SAFE_SCREEN
-	Run.start(1)
+	_start_run(1)
 	Run.fight = ["mossling", "slime"]
 	Run.fight_kind = "battle"
 	Run.charms.assign(["oak", "briar", "quill", "ember", "star"])
@@ -359,19 +1230,17 @@ func _check_rewards() -> void:
 	var foe := battle.target
 	foe.max_hp = 500
 	foe.hp = 500
-	_check(battle.hero.block == Roster.CHARMS["oak"]["shield"] and is_equal_approx(battle.charge, 0.05), "the acorn and the star should help from the start")
+	_check(battle.hero.block == Roster.CHARMS["oak"]["shield"] and is_equal_approx(battle.charge, Roster.CHARMS["star"]["charge"]), "the acorn and the star should help from the start")
 	battle._hud.show_menu("spells")
 	await get_tree().process_frame
 	await get_tree().process_frame
-	for button: Button in battle._hud.menu.get_children():
-		var words := button.text.get_slice("\n", 0)
-		var needs := button.get_theme_font("font").get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, button.get_theme_font_size("font_size")).x
-		_check(needs <= button.size.x - 10, "'%s' needs %d, has %d" % [words, needs, button.size.x - 10])
+	_check(battle._hud.cards.get_children().all(func(card: MoveCard) -> bool: return not card.disabled), "every known spell should have a card that can be played")
+	_lower_guards(battle)
 	battle.cast(0)
-	_check(battle.mana == Battle.MAX_MANA, "the first spell should be free")
+	_check(battle.mana == Run.max_mana(), "the first spell should be free")
 	await battle.player_turn
-	_check(foe.burn == 1 and battle._hud._charms.get_child_count() == 5, "fire should burn on, got %d" % foe.burn)
-	_check(foe.hp <= 500 - 15 - Battle.BURN_DAMAGE - 2, "the brooch should hurt whoever touches the wizard, %d left" % foe.hp)
+	_check(foe.burn == 1 and battle._hud._charms.get_child_count() == 6, "fire should burn on, got %d" % foe.burn)
+	_check(foe.hp <= 500 - 13 - Battle.BURN_DAMAGE - 2, "the brooch should hurt whoever touches the wizard, %d left" % foe.hp)
 	_check(battle.spell_cost(0) == 5, "the second spell shouldn't be free")
 	battle.hero.block = 0
 	battle.cast(8)
@@ -390,7 +1259,7 @@ func _check_shop_screen() -> void:
 	var map_seed := 0
 	while true:
 		map_seed += 1
-		Run.start(map_seed)
+		_start_run(map_seed)
 		Run.charms.assign(["oak", "root"])
 		Run.at = Run.here()["next"][0]
 		if Shop.new().wares[3]["kind"] == "charm":
@@ -408,20 +1277,23 @@ func _check_shop_screen() -> void:
 	_check(map._strip.get_combined_minimum_size().y <= MapScreen.STRIP, "the strip is too tall")
 	_check(map._gold.text == "245", "the strip should show the gold")
 	Run.gold = 5
-	await _tap(map._charms.get_child(1).get_global_rect().get_center())
-	_check("Potions heal" in map._words.text, "tapping a charm should explain it, got '%s'" % map._words.text)
+	await _tap(map._charms.get_child(2).get_global_rect().get_center())
+	var tip: SymbolTip = map.get_children().filter(func(part: Node) -> bool: return part is SymbolTip)[0]
+	_check(tip.visible and tip._title.text == "Mandrake Root" and "Potions heal" in tip._words.text, "tapping a charm should explain it, got '%s'" % tip._words.text)
 	map.travel(Run.here()["next"][0])
 	var box := map.choice_box
+	await _answer(map, 0)
 	await _until(func() -> bool: return box.visible)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_check(box._panel.size.x <= 450 and box._panel.size.y <= 234, "the shop should fit a phone, it's %s" % box._panel.size)
 	await _tap(box.cards.get_child(2).get_global_rect().get_center())
+	_check(box._purse.is_visible_in_tree() and box._health.is_visible_in_tree() and not tip.visible, "the shop should show the gold, the bag and the health")
 	_check(box.visible and "afford" in box._text.text and Run.gold == 5, "the shop should say when you can't afford something")
 	Run.gold = 200
 	await _tap(box.cards.get_child(3).get_global_rect().get_center())
 	_check(Run.charms.size() == 3 and Run.gold == 200 - Roster.CHARM_PRICE and box.cards.get_child(3).disabled, "tapping a card should buy it")
-	_check(map._gold.text == str(Run.gold) and map._charms.get_child_count() == 3, "the map should show what's left and what's new")
+	_check(map._gold.text == str(Run.gold) and map._charms.get_child_count() == 4, "the map should show what's left and what's new")
 	# The bag is full, so buying an item asks what to leave behind first.
 	await get_tree().process_frame
 	var held := Wares.in_the_way(box.cards.get_child(0).ware).size()
@@ -445,6 +1317,134 @@ func _check_shop_screen() -> void:
 
 ## Plays a whole run through the real screens, with weak enemies, and quits in the
 ## middle of the first battle to see where Continue puts the wizard.
+## Symbols explain themselves, and nothing that's written runs past its box or the screen.
+func _check_text() -> void:
+	get_window().size = SAFE_SCREEN
+	var broken := FitText.lines("The Pale Widow", 58)
+	_check(broken == "The Pale\nWidow" and FitText.lines("Thorns", 58) == "Thorns", "long text should break in two even lines, got '%s'" % broken)
+	_start_run(1)
+	# Every charm on the narrowest shop card, between the longest other wares.
+	var box := ChoiceBox.new()
+	add_child(box)
+	var tallest := 0.0
+	for id: String in Roster.CHARMS:
+		box.ask("The wandering merchant", "The merchant pulls back another cloth.", [["New wares", 10], "Leave"], [{"kind": "item", "id": 1, "price": 16}, {"kind": "item", "id": 2, "price": 18}, {"kind": "spell", "id": 6, "price": 40}, {"kind": "charm", "id": id, "price": 90}, {"kind": "wish", "amount": 0.5, "price": 28}], true)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		tallest = maxf(tallest, box._panel.size.y)
+		_check(box._panel.size.x <= 450 and box._panel.size.y <= 234, "the shop should fit a phone with %s, it's %s" % [id, box._panel.size])
+		_check_labels(box, id)
+	box.queue_free()
+	# Everything that can be offered after a battle, and the paths.
+	var three := ChoiceBox.new()
+	add_child(three)
+	for wares: Array in [Roster.PATHS.keys().map(func(id: String) -> Dictionary: return {"kind": "path", "id": id}), Roster.CHARMS.keys().map(func(id: String) -> Dictionary: return {"kind": "charm", "id": id}), range(Roster.SPELLS.size()).map(func(i: int) -> Dictionary: return {"kind": "spell", "id": i}), range(Roster.ITEMS.size()).map(func(i: int) -> Dictionary: return {"kind": "item", "id": i})]:
+		for i in range(0, wares.size(), 3):
+			three.ask("Choose your wish path", "You find 21 gold. Choose one more thing to take with you.", ["Take nothing"], wares.slice(i, i + 3))
+			await get_tree().process_frame
+			await get_tree().process_frame
+			_check(three._panel.size.y <= 241, "%s should fit a phone, it's %s" % [wares.slice(i, i + 3), three._panel.size])
+			_check_labels(three, str(wares[i]["id"]))
+	three.queue_free()
+	for event: Dictionary in JSON.parse_string(FileAccess.get_file_as_string(MapScreen.EVENTS)):
+		for choice: Dictionary in event["choices"]:
+			_check(FitText.width(choice["label"]) <= 94, "'%s' should fit its button" % choice["label"])
+
+	# The battle's buttons and messages, with as many charms as anyone can carry.
+	_start_run(1)
+	Run.charms.assign(Roster.CHARMS.keys().slice(0, Run.MAX_CHARMS))
+	Run.fight = ["mossling", "slime"]
+	Run.fight_kind = "battle"
+	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
+	add_child(battle)
+	await battle.player_turn
+	var hud := battle._hud
+	for i in range(0, Roster.SPELLS.size(), 4):
+		Run.spells.assign(range(i, mini(i + 4, Roster.SPELLS.size())))
+		battle._refresh()
+		await hud.show_menu("spells")
+		await get_tree().create_timer(0.3).timeout
+		_check(hud._bottom.size.y <= 150, "four spells should leave room for the battle, they take %d" % hud._bottom.size.y)
+		for card: MoveCard in hud.cards.get_children():
+			_check(card.size.y >= card.custom_minimum_size.y and hud._bottom.get_global_rect().encloses(card.get_global_rect()), "%s should fit its card" % Wares.title(card.ware))
+			for label: Label in card.find_children("*", "Label", true, false):
+				for word in label.text.split(" ") if label.autowrap_mode != TextServer.AUTOWRAP_OFF else [label.text]:
+					_check(FitText.width(word) <= label.size.x + 1, "'%s' should fit the card of %s" % [word, Wares.title(card.ware)])
+		for foe in battle.enemies:
+			var bar := foe.get_global_transform_with_canvas() * Rect2(-19, 5, 38, 9)
+			_check(bar.end.y <= hud._bottom.position.y and bar.position.y > 0, "%s should be in sight above the big menu, at %s" % [foe.title, bar])
+	await hud.show_menu()
+	for button: Button in hud.menu.get_children():
+		if button is MainButton:
+			for line: String in [button.title] + button.lines:
+				_check(FitText.width(line) <= button.size.x - 4, "'%s' should fit its button: %d of %d" % [line, FitText.width(line), button.size.x])
+	await get_tree().create_timer(0.3).timeout
+	hud.say("The Pale Widow drops on you from above: 18 damage. You're poisoned.")
+	await get_tree().process_frame
+	var message: Rect2 = hud._message_box.get_global_rect()
+	_check(not message.intersects(hud._charms.get_global_rect()) and not message.intersects(hud.story_button.get_global_rect()), "a long message should stay clear of the corners: %s, charms %s" % [message, hud._charms.get_global_rect()])
+	# Every symbol has words, and the mouse finds them.
+	var foe := battle.enemies[0]
+	for id: String in Fighter.STATUS.keys() + Fighter.PLANS.keys().map(func(plan: String) -> String: return "plan_" + plan):
+		for who: Fighter in [battle.hero, foe]:
+			var words := SymbolTip.about(who, id, 2)
+			_check(words.size() == 2 and words[1].ends_with("."), "%s needs words" % id)
+	_check(SymbolTip.about(foe, "wet", 3)[1] == "Soaked for 3 more turns." and SymbolTip.about(foe, "wet", 1)[1] == "Soaked for 1 more turn.", "wet should only say how long it lasts")
+	foe.wet = 3
+	foe.plan = "attack"
+	foe.plan_hidden = false
+	var tip: SymbolTip = hud._root.get_children().filter(func(part: Node) -> bool: return part is SymbolTip)[0]
+	for look: Array in [[foe.symbols()[0], "Wet"], [foe.symbols()[-1], "Attack"], [hud._charms.symbols()[0], "Path of the Pack"]]:
+		var move := InputEventMouseMotion.new()
+		move.position = look[0][0].get_center()
+		get_viewport().push_input(move, true)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_check(tip.visible and tip._title.text == look[1] and get_viewport().get_visible_rect().encloses(tip.get_global_rect()), "the mouse on %s should explain it on the screen, got '%s' at %s" % [look[1], tip._title.text, tip.get_global_rect()])
+	await _tap(Vector2(225, 60))
+	await get_tree().process_frame
+	_check(not tip.visible, "the words should go once the mouse is elsewhere")
+	battle.queue_free()
+	await get_tree().process_frame
+
+	# Boss names on the map, and messages that get out of the way.
+	Run.charms.clear()
+	for boss: String in ["treant", "widow", "warchief"]:
+		_start_run(1)
+		Run.stops.back()["group"] = [boss]
+		var map: MapScreen = load("res://scenes/map.tscn").instantiate()
+		add_child(map)
+		await get_tree().process_frame
+		map._scroll_to(map._wide)
+		var name_area: Rect2 = map._boss_name.get_global_rect()
+		_check(get_viewport().get_visible_rect().encloses(name_area) and not name_area.intersects(map.orb.get_global_rect()), "%s's name should be on the screen, it's at %s" % [boss, name_area])
+		for stop in map._stops:
+			var middle := stop.get_global_rect().get_center()
+			_check(stop.stop["kind"] == "boss" or middle.distance_to(middle.clamp(name_area.position, name_area.end)) > 10.0, "%s's name should stay clear of the %s at %s, it's at %s" % [boss, stop.stop["kind"], middle, name_area])
+		if boss == "treant":
+			map.say("You take the purse: +16 gold.")
+			_check(map._message.visible, "a message should show")
+			await _tap(Vector2(225, 120))
+			_check(not map._message.visible, "a tap should send a message away")
+			map.say("You take the purse: +16 gold.")
+			await get_tree().create_timer(3.6).timeout
+			_check(not map._message.visible, "a message should go away by itself")
+		map.queue_free()
+		await get_tree().process_frame
+	get_window().size = Vector2i(2622, 1206)
+	print("Text: checked. The tallest shop is %d of 234 pixels" % tallest)
+
+
+## Every line in a box should fit where it is.
+func _check_labels(box: ChoiceBox, what: String) -> void:
+	for label: Label in box.find_children("*", "Label", true, false):
+		if label.is_visible_in_tree():
+			for word in label.text.split(" ") if label.autowrap_mode != TextServer.AUTOWRAP_OFF else label.text.split("\n"):
+				_check(FitText.width(word, label.get_theme_font_size("font_size")) <= label.size.x + 1, "'%s' doesn't fit beside %s: %d wide" % [word, what, label.size.x])
+	for card: WareCard in box.cards.get_children():
+		_check(card.size.y >= card.get_child(0).get_combined_minimum_size().y, "the card of %s is too short" % what)
+
+
 func _play_journey() -> void:
 	Engine.time_scale = 4.0
 	seed(4)
@@ -459,6 +1459,11 @@ func _play_journey() -> void:
 	for i in 60000:
 		await tree.process_frame
 		var scene := tree.current_scene
+		if scene is RunEnd and scene.is_node_ready():
+			seen["the end"] = true
+			var ways_out := scene.find_children("*", "Button", true, false)
+			if not ways_out.is_empty():
+				ways_out[-1].pressed.emit()
 		if not Run.active and scene != null and scene.name == "Main":
 			break
 		most_gold = maxi(most_gold, Run.gold)
@@ -467,6 +1472,10 @@ func _play_journey() -> void:
 				seen[scene.choice_box._title.text] = true
 				var open: Array = (scene.choice_box.cards.get_children() + scene.choice_box.buttons.get_children()).filter(func(button: Button) -> bool: return not button.disabled)
 				open.pick_random().pressed.emit()
+			elif scene.scene != null:
+				if scene.scene.is_asking():
+					seen[scene.scene._title] = true
+					scene.scene.picked.emit(randi() % scene.scene._buttons.get_child_count())
 			elif not scene.busy and Run.active:
 				Run.hp = Roster.HERO["hp"]
 				var ways: Array = scene.choices()
@@ -476,7 +1485,7 @@ func _play_journey() -> void:
 			var box: ChoiceBox = scene._hud.choice_box
 			if box.visible:
 				seen[box._title.text] = true
-				var picks := box.cards.get_children() + box.buttons.get_children()
+				var picks := box.cards.get_children() + box.buttons.get_children().filter(func(button: Button) -> bool: return button.text != "See the map")
 				picks.pick_random().pressed.emit()
 			elif not scene.busy and not quit_once:
 				quit_once = true
@@ -490,13 +1499,13 @@ func _play_journey() -> void:
 				scene.attack()
 	_check(not Run.active and Run.here()["kind"] == "boss", "the run should reach the boss and end, stopped at %s" % Run.here())
 	_check(not FileAccess.file_exists(Run.path), "a finished run shouldn't be saved")
-	_check(most_gold > 40 and seen.has("Victory!") and seen.has("The wandering merchant") and seen.has("The Old Forest is safe!"), "the run should have rewards, a shop and an ending, saw %s" % [seen.keys()])
+	_check(most_gold > 40 and seen.has("Victory!") and seen.has("The wandering merchant") and seen.has("the end") and Run.ending == "won", "the run should have rewards, a shop and an ending, saw %s" % [seen.keys()])
 	Run.live = false
 	print("Journey: checked, with %s" % ", ".join(seen.keys()))
 
 
 func _check_battle_taps() -> void:
-	Run.start(1)
+	_start_run(1)
 	Run.fight = ["mossling", "slime"]
 	Run.fight_kind = "battle"
 	Run.charge = 1.0
@@ -504,56 +1513,253 @@ func _check_battle_taps() -> void:
 	add_child(battle)
 	await battle.player_turn
 	await get_tree().process_frame
+	_lower_guards(battle)
 	var other: Fighter = battle.enemies[1]
 	await _tap(other.position + Vector2(0, -15))
 	_check(battle.target == other, "tapping an enemy should aim at it")
+	battle.target.burn = 2
+	battle.target.poison = 3
+	battle.hero.block = 7
+	_check(battle.target.statuses() == [["burn", 2], ["poison", 3]] and battle.hero.statuses() == [["shield", 7]], "statuses should show how long they last")
+	battle.target.burn = 0
+	battle.target.poison = 0
+	battle.hero.block = 0
+	_check(battle._known(other) == "Weakness unknown", "a new enemy's weakness should be a mystery")
+	await _tap(battle._hud.peek.get_global_rect().get_center())
+	_check("lightning, ice" in battle._known(other) and Progress.weaknesses.is_empty(), "the developer's button should show weaknesses without finding them, got '%s'" % battle._known(other))
+	await _tap(battle._hud.peek.get_global_rect().get_center())
+	_check(battle._known(other) == "Weakness unknown", "tapping it again should hide them")
+	_check("eak" not in battle._hud.words(), "the story is no place for weaknesses, it says '%s'" % battle._hud.words())
 	var menu := battle._hud.menu
-	await _tap(menu.get_child(1).get_global_rect().get_center())
-	_check(menu.get_child(0).text.begins_with("Fire Bolt"), "Spells should list the spells")
-	_check(menu.get_child(1).disabled and menu.get_child(1).text == "Empty", "a wizard with one spell should see room for more")
-	await _tap(menu.get_child(Run.MAX_SPELLS).get_global_rect().get_center())
-	await _tap(menu.get_child(3).get_global_rect().get_center())
+	await _tap(menu.get_child(2).get_global_rect().get_center())
+	await get_tree().create_timer(0.3).timeout
+	var cards := battle._hud.cards
+	_check(cards.get_child(0).ware == {"kind": "spell", "id": 0} and cards.is_visible_in_tree() and not menu.visible, "Spells should show a card for each spell")
+	_check(cards.get_child(1).disabled and cards.get_child(1).text == "Empty", "a wizard with one spell should see room for more")
+	await _tap(battle._hud._list.get_child(1).get_global_rect().get_center())
+	await get_tree().create_timer(0.3).timeout
+	_check(menu.visible and battle.position.y == 0.0, "Back should bring the ordinary menu back")
+	await _tap(menu.get_child(4).get_global_rect().get_center())
 	var box := battle._hud.wish_box
 	_check(box.visible and box.input.is_editing(), "Wish should open the box, ready to type")
-	_type("a hamm")
+	_type("a hamme")
 	await get_tree().process_frame
-	_check(box.input._ghost == "er", "the rest of hammer should show, got '%s'" % box.input._ghost)
+	_check(box.input._ghost == "r", "the rest of hammer should show, got '%s'" % box.input._ghost)
 	var area := box.input.get_global_rect()
-	await _tap(area.position + Vector2(9 + box.input._width("a hamm") + 5, area.size.y / 2))
+	await _tap(area.position + Vector2(9 + box.input._width("a hamme") + 5, area.size.y / 2))
 	_check(box.input.text == "a hammer " and box.input.is_editing(), "tapping the faint word should fill it in, got '%s'" % box.input.text)
+	box.set_text("puma")
+	await get_tree().process_frame
+	_check(box.similar.visible and box.similar.text == "lion?", "an unknown word should offer a similar one")
+	await _tap(box.similar.get_global_rect().get_center())
+	_check(box.input.text == "lion " and not box.similar.visible, "tapping it should swap the word, got '%s'" % box.input.text)
 	box.set_text("airplane")
 	await _press_enter()
 	_check(box.visible and battle.charge == 1.0, "a modern wish should be refused for free")
 	box.set_text("ice")
 	await _press_enter()
-	_check(Run.used_wishes == ["ice"] and battle.busy and not box.visible, "Enter should grant the wish, got %s" % [Run.used_wishes])
+	_check(Run.used_wishes.is_empty() and not battle.busy and not box.visible and battle._then.is_valid(), "a wish for one enemy should ask for which")
+	await _tap(battle._hud._prompt.get_child(1).get_global_rect().get_center())
+	_check(box.visible and box.input.text == "ice" and not battle._then.is_valid(), "Back should lead to the wish again, got '%s'" % box.input.text)
+	await _press_enter()
+	await get_tree().create_timer(0.3).timeout
+	await _tap(other.position + Vector2(0, -15))
+	_check(Run.used_wishes == ["ice"] and battle.busy and battle.target == other, "a tap on an enemy should grant the wish there, got %s" % [Run.used_wishes])
 	await battle.player_turn
 	battle.charge = 1.0
 	battle.wish("qwxzjk")
 	await battle.player_turn
 	_check(is_equal_approx(battle.charge, 1.0 - Battle.FIZZLE_COST) and Progress.unknown == ["qwxzjk"], "a failed wish should refund most of the bar")
+	# Statuses depend on the wish and on the enemy.
+	var moss := battle.enemies[0]
+	var dew := battle.enemies[1]
+	for foe in [moss, dew]:
+		foe.max_hp = 90000
+		foe.hp = 90000
+		foe.stunned = false
+	battle._afflict(moss, "poison", 1.0)
+	battle._afflict(dew, "burn", 1.0)
+	_check(moss.poison == 0 and dew.burn == 0 and Progress.immunities == {"mossling": ["poison"], "slime": ["burn"]}, "a Mossling can't be poisoned and a Dewdrop can't burn, got %s" % Progress.immunities)
+	_check("Immune to poison" in battle._known(moss), "an immunity should show once it's found")
+	var burned := 0
+	var weakly := 0
+	for i in 400:
+		for full: float in [1.0, 0.0]:
+			moss.burn = 0
+			battle._wish_strike(moss, "attack", _book.read("fireball"), full)
+			if full == 1.0:
+				burned += int(moss.burn > 0)
+			else:
+				weakly += int(moss.burn > 0)
+		battle._wish_strike(moss, "shield", _book.read("frozen turtle"), 1.0)
+		_check(not moss.stunned, "a described turtle should never stun")
+	_check(absf(burned / 400.0 - 0.7) < 0.09 and absf(weakly / 400.0 - 0.35) < 0.09, "a fireball should burn a Mossling 70%% of the time, half as often when weakened, got %d and %d of 400" % [burned, weakly])
+	await get_tree().process_frame
+
+	# Combos: each needs the right state and the right magic, and describing words set off
+	# nothing and leave nothing.
+	var clear := func() -> void:
+		for foe: Fighter in [moss, dew]:
+			foe.hp = 90000
+			for mark in ["wet", "chill", "burn", "poison", "frozen"]:
+				foe.set(mark, 0)
+			foe.stunned = false
+	for case: Array in [["wet", "lightning", "overload"], ["wet", "ice", "deep_freeze"], ["chill", "anvil", "shatter"], ["burn", "wind", "firestorm"], ["poison", "fireball", "toxic_blast"], ["chill", "lightning", ""], ["wet", "electric turtle", ""], ["", "anvil", ""]]:
+		clear.call()
+		if case[0] != "":
+			moss.set(case[0], 2)
+		battle._announced = ""
+		var set_off := battle._find_combo(moss, _book.read(case[1])["own"])
+		_check(set_off.get("id", "") == case[2], "%s on %s should be '%s', got '%s'" % [case[1], case[0], case[2], set_off.get("id", "")])
+		battle._wish_strike(moss, "attack", _book.read(case[1]), 1.0)
+		if case[2] != "":
+			_check(case[2] in Progress.combos and (case[0] == "burn" or moss.get(case[0]) == 0), "%s should be found, and use up %s" % [case[2], case[0]])
+		if case[2] == "firestorm":
+			_check(dew.burn == 0, "a Dewdrop can't burn, not even in a firestorm")
+		if case[2] == "toxic_blast":
+			_check(dew.hp == 90000 - Roster.COMBOS["toxic_blast"]["blast"], "a toxic blast should reach the others too")
+	clear.call()
+	battle._wish_strike(moss, "shield", _book.read("wet turtle"), 1.0)
+	_check(moss.wet == 0 and moss.chill == 0, "a described turtle should leave nothing behind")
+	battle._wish_strike(moss, "attack", _book.read("river"), 1.0)
+	_check(moss.wet == Roster.MARK_TURNS, "a river should leave them wet")
+	# Freezing the same enemy over and over gets harder.
+	var froze := 0
+	for i in 200:
+		clear.call()
+		moss.frozen = 2
+		moss.wet = 2
+		battle._after_hit(moss, ["ice"], battle._find_combo(moss, ["ice"]))
+		froze += int(moss.stunned)
+	_check(froze > 25 and froze < 80, "the third deep freeze should work about one time in four, got %d of 200" % froze)
+	clear.call()
+	await get_tree().process_frame
+
+	# Enemies choose at random, but never the same thing three times in a row, never open
+	# with their biggest blow, and every move of theirs turns up.
+	for id: String in Roster.ENEMIES:
+		if not ResourceLoader.exists(Roster.ENEMIES[id]["art"] + "/idle.png"):
+			continue
+		var foe := Fighter.new()
+		foe.setup(id, Roster.ENEMIES[id])
+		var turned_up := {}
+		var openers := {}
+		var orders := {}
+		for fight in 60:
+			foe.past.clear()
+			foe.power = 0
+			foe.hp = foe.max_hp if fight % 2 == 0 else int(foe.max_hp * 0.4)
+			for turn in 8:
+				battle._make_plan(foe)
+				turned_up[foe.plan] = true
+				if turn == 0:
+					openers[foe.plan] = true
+				_check(turn < 2 or not (foe.past[0] == foe.plan and foe.past[1] == foe.plan), "%s did %s three times in a row" % [id, foe.plan])
+				_check(turn > 0 or foe.plan != "slam", "%s shouldn't open with a big blow" % id)
+				foe.past.push_front(foe.plan)
+			orders[str(foe.past)] = true
+		_check(turned_up.size() == Roster.ENEMIES[id]["moves"].size() and orders.size() > 20, "%s should be unpredictable: %d moves, %d orders in 60 fights" % [id, turned_up.size(), orders.size()])
+		_check(not Roster.ENEMIES[id]["moves"].has("slam") or (Roster.ENEMIES[id].has("slam") and Roster.ENEMIES[id].has("tell")), "%s needs numbers and words for its big blow" % id)
+		foe.free()
+	# What enemies do to the wizard.
+	for case: Array in [["venom", "poison"], ["web", "web"], ["hex", "hex"]]:
+		moss.plan = case[0]
+		dew.stunned = true
+		battle.busy = false
+		battle.defend()
+		await battle.player_turn
+		_check(battle.hero.get(case[1]) == Battle.HERO_STATUS_TURNS and battle.hero.statuses().any(func(status: Array) -> bool: return status[0] == case[1]), "%s should leave the wizard with %s" % [case[0], case[1]])
+	# A real guard is a nuisance, not a wall.
+	for id: String in Roster.ENEMIES:
+		var stops: int = Battle.GUARD_BLOCK + int(Roster.ENEMIES[id]["hp"] * 0.06)
+		_check(stops <= 11, "%s's guard stops too much: %d" % [id, stops])
+	_check(battle.spell_cost(0) == Roster.SPELLS[0]["cost"] + Battle.HEX_COST, "a hex should make spells cost more")
+	for mark in ["poison", "web", "hex"]:
+		battle.hero.set(mark, 0)
+	# Guarding comes before the player acts, so there's something to decide. It costs the enemy
+	# its turn, and the shield is gone again afterwards.
+	moss.plan = "guard"
+	dew.stunned = true
+	await battle._raise_guards()
+	var shield := moss.block
+	_check(shield > 0 and moss.on_guard and "shield" in battle._hud.words() + BattleStory.text(battle._story.lines[-1]), "a Mossling that guards should have its shield up before you act")
+	await battle._raise_guards()
+	_check(moss.block == shield, "it should only go up once")
+	battle.hero.hp = 60
+	moss.hp = 90000
+	battle.busy = false
+	battle._aim(moss)
+	battle.attack()
+	await _until(func() -> bool: return moss.block < shield)
+	_check(moss.hp > 90000 - Battle.ATTACK_DAMAGE, "the shield should stop some of the blow, %d got through" % (90000 - moss.hp))
+	while moss.on_guard:
+		await get_tree().process_frame
+	_check(moss.block == 0, "the shield should be gone after its turn")
+	await battle.player_turn
+	_check(battle.hero.hp == 60 and moss.plan != "", "guarding should cost it its attack, got %d HP" % battle.hero.hp)
+	clear.call()
+
+	# Defending halves what gets through, and pays off against a big blow.
+	battle._hud.show_menu()
+	battle.hero.hp = 60
+	battle.hero.guarding = true
+	battle._hurt_hero(20)
+	_check(battle.hero.hp == 50, "defending should halve a blow, got %d left" % battle.hero.hp)
+	battle.hero.hp = 60
+	battle.charge = 0.0
+	battle.mana = 10
+	moss.data = moss.data.merged({"slam": 20.0 / Roster.fierce, "tell": "!"})
+	moss.plan = "slam"
+	dew.stunned = true
+	battle.busy = false
+	battle.defend()
+	await battle.player_turn
+	_check(battle.hero.hp >= 48 and battle.hero.hp <= 52 and battle.mana == 10 + Battle.GUARD_MANA + Battle.MANA_PER_TURN and battle.charge >= Battle.CHARGE_BRACED, "bracing against a slam should halve it and fill the bar, got %d HP, %d MP, %.2f" % [battle.hero.hp, battle.mana, battle.charge])
+	_check(not battle.hero.guarding, "bracing should end with the turn")
+	moss.data = Roster.ENEMIES["mossling"]
+	clear.call()
+
+	battle.charge = 0.0
+	for foe in battle.enemies:
+		foe.max_hp = 500
+		foe.hp = 500
+	for i in 2:
+		_check(battle.charge < Battle.WISH_READY, "one staff hit shouldn't be enough for a wish")
+		battle.attack()
+		await battle.player_turn
+	_check(battle.charge >= Battle.WISH_READY, "two staff hits should be enough for a wish, got %.2f" % battle.charge)
 	battle.queue_free()
 	await get_tree().process_frame
 
 
 ## Walks random paths. careless: doesn't know the weaknesses. clever: does, and
-## looks for campfires when hurt.
+## looks for campfires when hurt. staff: careless too, but swings the staff until a
+## wish is ready, then makes it.
 func _play_runs(style: String) -> void:
-	Engine.time_scale = 4.0
+	Engine.time_scale = _speed
 	var wins := 0
 	var lost_at := {}
 	var fights := 0
 	var turns := 0
 	var most_wishes := 0
 	var boss_wishes := 0
+	var battle_wishes := 0
+	var battles := 0
 	var frames := 0
 	var hp_at_boss := 0
 	var earned := 0
 	var finds := {}
 	var bosses := {}
+	var by_path := {}
 	for run in range(_first_run, _first_run + _runs):
 		seed(run)
 		Run.start(run)
+		# Only players who know the game well have paths by now. They play all of them in turn.
+		Run.choose_path(Roster.PATHS.keys()[run % Roster.PATHS.size()] if style == "clever" else "")
+		var walked_path := Run.wish_path
+		var won_before := wins
+		if style == "freezer":
+			Run.spells.assign([9, 1])
 		var wishes := BOT_WISHES.duplicate()
 		wishes.shuffle()
 		while Run.active:
@@ -599,13 +1805,16 @@ func _play_runs(style: String) -> void:
 			while not result[0] and spent < 30000:
 				if not battle.busy:
 					turns += 1
-					_take_turn(battle, wishes, style == "clever")
+					_take_turn(battle, wishes, style)
 					_check(battle.busy, "an action should block the next one")
 				spent += 1
 				await get_tree().process_frame
 			_check(result[0], "a battle never ended: %s" % [stop["group"]])
 			frames += spent
 			fights += 1
+			if stop["kind"] == "battle":
+				battles += 1
+				battle_wishes += Run.used_wishes.size() - before
 			if stop["kind"] in ["battle", "elite"]:
 				most_wishes = maxi(most_wishes, Run.used_wishes.size() - before)
 			if stop["kind"] == "boss":
@@ -626,15 +1835,17 @@ func _play_runs(style: String) -> void:
 				if _take(wares[picked], style == "clever"):
 					finds[wares[picked]["kind"]] = finds.get(wares[picked]["kind"], 0) + 1
 				_check(Run.item_count() <= Run.MAX_ITEMS and Run.spells.size() <= Run.MAX_SPELLS, "nobody should carry more than fits")
-				box.buttons.get_child(0).pressed.emit()
-			else:
-				box.buttons.get_child(0).pressed.emit()
+				box.buttons.get_child(-1).pressed.emit()
 			await get_tree().process_frame
 			battle.queue_free()
 			await get_tree().process_frame
+		var tally: Array = by_path.get_or_add(walked_path, [0, 0])
+		tally[0] += wins - won_before
+		tally[1] += 1
+	print("%s by path: %s" % [style.capitalize(), by_path])
 	var boss_fights: int = maxi(wins + int(lost_at.get("boss", 0)), 1)
-	print("%s player won %d of %d runs. Lost to: %s. %.1f battles a run, %.1f turns each, about %.0f minutes of battle. Most wishes in a battle: %d, against the boss: %.1f. HP at the boss: %d. Gold a run: %d. Took or bought: %s. Bosses beaten: %s" % [
-		style.capitalize(), wins, _runs, lost_at, fights / float(_runs), turns / float(fights), frames * 4 / 60.0 / 60.0 / _runs, most_wishes, boss_wishes / float(boss_fights), hp_at_boss / boss_fights, earned / _runs, finds, bosses])
+	print("%s player won %d of %d runs. Lost to: %s. %.1f battles a run, %.1f turns each, about %.1f minutes of battle animations. Wishes in a normal battle: %.1f, most in one: %d, against the boss: %.1f. HP at the boss: %d. Gold a run: %d. Took or bought: %s. Bosses beaten: %s" % [
+		style.capitalize(), wins, _runs, lost_at, fights / float(_runs), turns / float(fights), frames * _speed / 60.0 / 60.0 / _runs, battle_wishes / float(maxi(battles, 1)), most_wishes, boss_wishes / float(boss_fights), hp_at_boss / boss_fights, earned / _runs, finds, bosses])
 
 
 ## Takes something, making room for it if that's worth it. Returns whether it was.
@@ -683,27 +1894,61 @@ func _go_shopping(clever: bool, finds: Dictionary) -> void:
 		finds[ware["kind"]] = finds.get(ware["kind"], 0) + 1
 
 
-func _take_turn(battle: Battle, wishes: Array, clever: bool) -> void:
+func _take_turn(battle: Battle, wishes: Array, style: String) -> void:
+	var clever := style == "clever"
 	if clever:
 		var weak: Array = battle.target.weak
 		wishes.sort_custom(func(a: String, b: String) -> bool: return _hits(a, weak) < _hits(b, weak))
-	var danger := battle.enemies.any(func(foe: Fighter) -> bool: return foe.alive() and foe.winding_up)
+	var danger := battle.enemies.any(func(foe: Fighter) -> bool: return foe.alive() and foe.plan == "slam" and not foe.plan_hidden and not foe.stunned)
+	var combo_spell := _combo_spell(battle) if clever else -1
 	if battle.hero.hp < 22 and battle.items[0] > 0:
 		battle.use_item(0)
 	elif danger and battle.charge >= Battle.WISH_READY and "shield" not in Run.used_wishes:
 		battle.wish("shield")
-	elif battle.charge >= 0.8 and not wishes.is_empty():
+	elif battle.charge >= Battle.WISH_READY and not wishes.is_empty() and _worth_a_wish(battle, style):
 		battle.wish(wishes.pop_back())
-	elif clever and battle.mana >= 9 and _best_spell(battle.target) >= 0:
+	elif style == "staller":
+		battle.defend()
+	elif style == "freezer" and battle.mana >= battle.spell_cost(1):
+		battle.cast(1 if battle.target.wet > 0 else 9)
+	elif danger and (randf() < 0.75 if clever else randf() < 0.3):
+		battle.defend()
+	elif style == "staff":
+		battle.attack()
+	elif combo_spell >= 0:
+		battle.cast(combo_spell)
+	elif clever and _best_spell(battle.target) >= 0 and battle.mana >= maxi(9, battle.spell_cost(_best_spell(battle.target))):
 		battle.cast(_best_spell(battle.target))
-	elif clever and battle.mana >= 16 and "fire" not in battle.target.resist:
+	elif clever and battle.mana >= maxi(16, battle.spell_cost(Run.spells[0])) and "fire" not in battle.target.resist:
 		battle.cast(Run.spells[0])
 	elif not clever and battle.mana >= 9 and randf() < 0.55:
-		battle.cast(Run.spells.pick_random())
+		var any: int = Run.spells.pick_random()
+		if battle.mana >= battle.spell_cost(any):
+			battle.cast(any)
+		else:
+			battle.attack()
 	elif battle.mana < 5 and battle.items[1] > 0:
 		battle.use_item(1)
 	else:
 		battle.attack()
+
+
+## A spell that would set off a combo right now, or -1.
+func _combo_spell(battle: Battle) -> int:
+	for i in Run.spells:
+		if battle.mana >= battle.spell_cost(i) and not battle._find_combo(battle.target, Roster.SPELLS[i]["types"]).is_empty():
+			return i
+	return -1
+
+
+## careless wishes as soon as it can, more or less. The others wait for a full bar, unless
+## a weakened wish is enough or things look bad.
+func _worth_a_wish(battle: Battle, style: String) -> bool:
+	if style == "careless":
+		return randf() < 0.5
+	if battle.charge >= 0.99:
+		return style in ["staff", "staller", "freezer"] or battle.target.hp > 14 or battle._alive().size() > 1
+	return battle.hero.hp < 16 or (style == "clever" and battle.target.hp in range(12, 19) and battle._alive().size() == 1)
 
 
 func _hits(text: String, weak: Array) -> int:
@@ -720,7 +1965,7 @@ func _best_spell(foe: Fighter) -> int:
 ## Grants every wish once, a quarter of them at a time, to prove each plays out.
 func _show_wishes(quarter: int) -> void:
 	Engine.time_scale = 6.0
-	Run.start(1)
+	_start_run(1)
 	Run.fight = ["mossling", "slime"]
 	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
 	add_child(battle)
@@ -731,10 +1976,14 @@ func _show_wishes(quarter: int) -> void:
 		for foe in battle.enemies:
 			foe.max_hp = 9999
 			foe.hp = 9999
+			# With this much health, guards and healing would swallow any wish.
+			foe.block = 0
+			foe.plan = "attack"
 		battle.hero.hp = 40
 		battle.hero.block = 0
 		battle.charge = 1.0
 		Run.used_wishes.clear()
+		Run.described.clear()
 		var text: String = _book.wishes[ids[i]]["words"][0]
 		if i % 3 == 0:
 			text = "army of huge " + text
@@ -745,11 +1994,17 @@ func _show_wishes(quarter: int) -> void:
 			continue
 		await battle.player_turn
 		var after: int = battle.enemies[0].hp + battle.enemies[1].hp
-		_check(after < before or _book.wishes[ids[i]].get("kind", "attack") in ["heal", "shield", "mana"], "%s should hurt someone" % ids[i])
+		_check(after < before or _book.wishes[ids[i]].get("kind", "attack") in ["heal", "shield", "mana", "fly"], "%s should hurt someone" % ids[i])
 		shown += 1
 	print("Granted %d wishes" % shown)
 	battle.queue_free()
 	await get_tree().process_frame
+
+
+## Picks a choice in the scene the map shows, once there is one.
+func _answer(map: MapScreen, index: int) -> void:
+	await _until(func() -> bool: return map.scene != null and map.scene.is_asking())
+	map.scene.picked.emit(index)
 
 
 func _until(done: Callable) -> void:
@@ -794,12 +2049,12 @@ func _tap(at: Vector2) -> void:
 func _take_shots(folder: String, part: int) -> void:
 	# A map for each boss this build has.
 	var map_seed: int = [3, 11, 25, 40][part]
-	Run.start(map_seed)
+	_start_run(map_seed)
 	while part > 0 and Run.boss() != ["", "warchief", "widow", "treant"][part] and map_seed < 90:
 		map_seed += 1
-		Run.start(map_seed)
+		_start_run(map_seed)
 	if part > 0:
-		while Run.here()["col"] < [0, 2, 5, 7][part]:
+		while Run.here()["col"] < [0, 2, 6, 8][part]:
 			Run.walk_to(Run.here()["next"].filter(func(id: int) -> bool: return Run.stops[id]["kind"] != "blocked")[0])
 		Run.hp = 31
 		Run.mana = 14
@@ -812,8 +2067,15 @@ func _take_shots(folder: String, part: int) -> void:
 		await _shot(folder, "event", 0.3)
 	map.queue_free()
 	if part < 2:
+		Run.start(5 + part)
+		var chooser: MapScreen = load("res://scenes/map.tscn").instantiate()
+		add_child(chooser)
+		await _shot(folder, "paths%d" % part, 0.6)
+		chooser.queue_free()
+		await get_tree().process_frame
+		_start_run(3)
 		await _shop_shots(folder, part)
-	Run.fight = [["weaver", "mossling"], ["warchief", "goblin"], ["widow", "weaver"], ["treant", "slime"]][part]
+	Run.fight = [["cutthroat", "archer"], ["warchief", "goblin"], ["poisoner", "goblin"], ["treant", "slime"]][part]
 	Run.fight_kind = "battle" if part == 0 else "boss"
 	Run.charge = 1.0
 	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
@@ -822,7 +2084,31 @@ func _take_shots(folder: String, part: int) -> void:
 	for foe in battle.enemies:
 		foe.max_hp = 900
 		foe.hp = 900
+	if part > 0:
+		Progress.show_weaknesses = part > 1
+		battle.hero.block = 10
+		battle.enemies[0].burn = 2
+		battle.enemies[0].poison = 3
+		battle.enemies[0].stunned = part == 3
+		battle.enemies[0].plan = ["attack", "slam", "web", "heal"][part]
+		battle.enemies[0].plan_hidden = false
+		battle.enemies[1].poison = 1
+		battle.enemies[1].stunned = part == 1
+		battle.enemies[1].plan = "guard"
+		battle.enemies[1].wet = 2
+		battle.hero.guarding = true
+		battle._aim(battle.target)
+		battle._hud.peek.queue_redraw()
+		if part == 1:
+			battle.charge = 0.6
+			Run.described.assign(["fire"])
+			battle._refresh()
+			battle._hud.show_menu()
 	await _shot(folder, "battle%d" % part, 0.2)
+	battle._hud.wish_box.open()
+	battle._hud.wish_box.set_text(["a giant puma", "flaming turtle", "corsair", "arcane"][part])
+	await _shot(folder, "typing%d" % part, 0.3)
+	battle._hud.wish_box.close()
 	battle._hud.show_menu("items")
 	await _shot(folder, "items%d" % part, 0.2)
 	battle.enemies[0].act("attack")
@@ -835,7 +2121,7 @@ func _take_shots(folder: String, part: int) -> void:
 func _shop_shots(folder: String, part: int) -> void:
 	if part == 1:
 		get_window().size = Vector2i(1351, 723)
-	Run.start(3)
+	_start_run(3)
 	Run.gold = 62
 	Run.charms.assign(["oak", "quill", "ember"].slice(0, 3 - part))
 	Run.stops[1]["kind"] = "shop"
@@ -846,7 +2132,7 @@ func _shop_shots(folder: String, part: int) -> void:
 	map.travel(1)
 	await _shot(folder, "shop%d" % part, 1.5)
 	map.queue_free()
-	Run.spells.append_array([1, 3, 6])
+	Run.spells.append_array([9, 10, 11])
 	Run.fight = ["mossling"]
 	Run.fight_kind = "elite"
 	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
