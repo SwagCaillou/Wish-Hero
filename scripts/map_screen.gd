@@ -63,6 +63,8 @@ var _strip := PanelContainer.new()
 var _title := PanelContainer.new()
 var _gear := GearButton.new()
 var _pause := PauseMenu.new("map")
+var _book_button := BookButton.new()
+var _morrow := Morrow.new()
 var _tip := TipNote.new(func(size_: Vector2) -> Vector2: return Vector2(_view.x / 2, _view.y - STRIP - ScreenScale.safe_margin().y - size_.y - 6))
 var _boss_name := Label.new()
 var _hp := StatBar.new("HP", Color("d64444"))
@@ -110,7 +112,9 @@ func _ready() -> void:
 	# The wizard's piece is never hidden by the world's name, only by things to read.
 	_marker.z_index = 1
 	_gear.pressed.connect(func() -> void: _pause.open())
-	for part: Control in [_message, _gear, _tip, wish_box, choice_box, tip, _pause]:
+	_book_button.pressed.connect(func() -> void: _morrow.open())
+	add_child(_morrow)
+	for part: Control in [_message, _gear, _book_button, _tip, wish_box, choice_box, tip, _pause]:
 		part.z_index = 2
 		add_child(part)
 	wish_box.wished.connect(wish)
@@ -142,7 +146,7 @@ func _ready() -> void:
 ## Takes away everything that does something, and puts a way back in its place.
 func _only_look() -> void:
 	busy = true
-	for part: Control in [orb, _gear, _message]:
+	for part: Control in [orb, _gear, _book_button, _message]:
 		part.hide()
 	var back := Button.new()
 	back.text = "Back"
@@ -311,7 +315,7 @@ func _touch_tree(id: int) -> void:
 	if busy or _dragged > 6.0:
 		return
 	Sounds.play("creak")
-	say("An ancient tree bars the path.")
+	say("An old tree bars the path.")
 	_shudder(_trees[id])
 
 
@@ -794,6 +798,8 @@ func _layout() -> void:
 	_charms.position = Vector2(margin.x + 12 + _title.get_combined_minimum_size().x, 3)
 	_gear.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
 	_gear.position = Vector2(_view.x - margin.x - 32, 5)
+	_book_button.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
+	_book_button.position = _gear.position - Vector2(29, 0)
 	_marker.position = _spot(Run.here()) - (Vector2(0, 20) if Run.at != 0 else Vector2.ZERO)
 	# Kept clear of the last campfires, and on the screen.
 	_boss_name.text = FitText.lines(Roster.ENEMIES[Run.boss()]["title"], minf(26, _wide - boss.x - 2) * 2)

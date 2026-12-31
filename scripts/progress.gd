@@ -12,6 +12,8 @@ var weaknesses := {}
 ## Statuses that turned out not to work on an enemy.
 var immunities := {}
 var combos: Array = []
+## Everyone the wizard has fought, for the Wizard Book.
+var met: Array = []
 ## Things done that are remembered for good, from Roster.DEEDS.
 var deeds: Array = []
 ## How many worlds have been saved.
@@ -49,6 +51,9 @@ func _ready() -> void:
 		wins = int(data.get("wins", 0))
 		bosses = data.get("bosses", {})
 		unknown = data.get("unknown", [])
+		met = data.get("met", [])
+		# Older versions only kept what was found out about them.
+		meet(weaknesses.keys() + immunities.keys() + bosses.keys())
 		# Older versions could only turn everything off.
 		var before := 1.0 if data.get("sound_on", true) else 0.0
 		music_volume = data.get("music_volume", before)
@@ -76,6 +81,16 @@ func discover_weakness(enemy: String, type: String) -> bool:
 	known.append(type)
 	_save()
 	return true
+
+
+func meet(who: Array) -> void:
+	var fresh := false
+	for enemy: String in who:
+		if enemy not in met:
+			met.append(enemy)
+			fresh = true
+	if fresh:
+		_save()
 
 
 func discover_immunity(enemy: String, status: String) -> void:
@@ -193,4 +208,4 @@ func _save() -> void:
 		return
 	var file := FileAccess.open(PATH, FileAccess.WRITE)
 	if file:
-		file.store_string(JSON.stringify({"wishes": wishes, "weaknesses": weaknesses, "immunities": immunities, "combos": combos, "deeds": deeds, "wins": wins, "bosses": bosses, "unknown": unknown, "music_volume": music_volume, "sound_volume": sound_volume, "shake_on": shake_on, "tips": tips, "seen_opening": seen_opening, "show_weaknesses": show_weaknesses}))
+		file.store_string(JSON.stringify({"wishes": wishes, "weaknesses": weaknesses, "immunities": immunities, "combos": combos, "met": met, "deeds": deeds, "wins": wins, "bosses": bosses, "unknown": unknown, "music_volume": music_volume, "sound_volume": sound_volume, "shake_on": shake_on, "tips": tips, "seen_opening": seen_opening, "show_weaknesses": show_weaknesses}))

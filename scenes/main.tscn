@@ -61,10 +61,20 @@ size_flags_horizontal = 4
 theme_type_variation = &"GoldButton"
 text = "Play"
 
-[node name="Achievements" type="Button" parent="Column"]
-custom_minimum_size = Vector2(120, 24)
+[node name="More" type="HBoxContainer" parent="Column"]
 layout_mode = 2
 size_flags_horizontal = 4
+theme_override_constants/separation = 8
+
+[node name="Book" type="Button" parent="Column/More"]
+custom_minimum_size = Vector2(104, 24)
+layout_mode = 2
+focus_mode = 0
+text = "Wizard Book"
+
+[node name="Achievements" type="Button" parent="Column/More"]
+custom_minimum_size = Vector2(104, 24)
+layout_mode = 2
 focus_mode = 0
 text = "Achievements"
 

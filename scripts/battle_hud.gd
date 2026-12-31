@@ -41,6 +41,9 @@ var story_panel: StoryPanel
 var story_button := StoryButton.new()
 var gear := GearButton.new()
 var peek := PeekButton.new()
+var book_button := BookButton.new()
+## The Wizard Book, open at whoever is being fought.
+var morrow := Morrow.new()
 var _charms := CharmRow.new()
 var _state := {}
 var _skip := false
@@ -72,7 +75,7 @@ func setup(book: WishBook, find_symbols: Callable, story: BattleStory) -> void:
 	_feet.add_child(_mana)
 	_root.add_child(_feet)
 	_root.add_child(ring)
-	ring.blocked = func() -> bool: return _is_folded or wish_box.visible or choice_box.visible or story_panel.visible or pause_menu.visible
+	ring.blocked = func() -> bool: return _is_folded or wish_box.visible or choice_box.visible or story_panel.visible or pause_menu.visible or morrow.visible
 	ring.turned.connect(func(places: int) -> void: _turns[_open] = places)
 
 	_message.add_theme_constant_override("separation", 0)
@@ -92,11 +95,13 @@ func setup(book: WishBook, find_symbols: Callable, story: BattleStory) -> void:
 		_place_message())
 	_root.add_child(story_panel)
 	# Above the panel, so the same button closes it.
-	for button: Button in [gear, peek, story_button]:
+	for button: Button in [gear, peek, story_button, book_button]:
 		button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 		button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		_root.add_child(button)
 	gear.pressed.connect(func() -> void: pause_menu.open())
+	book_button.pressed.connect(func() -> void: morrow.open(-1, Run.fight[0]))
+	add_child(morrow)
 	_root.add_child(tip)
 	wish_box = WishBox.new(book)
 	_root.add_child(wish_box)
@@ -158,7 +163,7 @@ func words() -> String:
 ## The numbers over someone tall stay under them.
 func roof(left: float, right: float) -> float:
 	var lowest := 0.0
-	for part: Control in [_message_box, gear, peek, story_button, _charms]:
+	for part: Control in [_message_box, gear, peek, story_button, book_button, _charms]:
 		var room := part.get_global_rect()
 		if part.is_visible_in_tree() and room.position.x < right and room.end.x > left:
 			lowest = maxf(lowest, room.end.y)
@@ -222,11 +227,11 @@ func _input(event: InputEvent) -> void:
 ## How wide a message can be between the charms and the buttons in the corners.
 func _message_room() -> float:
 	var middle := _root.get_viewport_rect().size.x / 2
-	return maxf(minf(middle - _charms.position.x - _charms.get_combined_minimum_size().x, story_button.get_global_rect().position.x - middle) * 2 - 18, 160)
+	return maxf(minf(middle - _charms.position.x - _charms.get_combined_minimum_size().x, book_button.get_global_rect().position.x - middle) * 2 - 18, 160)
 
 
 func _symbols() -> Array:
-	return [] if wish_box.visible or choice_box.visible or story_panel.visible or pause_menu.visible else _charms.symbols() + _fighter_symbols.call()
+	return [] if wish_box.visible or choice_box.visible or story_panel.visible or pause_menu.visible or morrow.visible else _charms.symbols() + _fighter_symbols.call()
 
 
 ## Puts a menu on the circle: "main", "spells" or "items". For "target" see ask_target.
@@ -310,8 +315,10 @@ func show_tags(foes: Array, known: Callable) -> void:
 ## Names go where the buttons in the corner are, over the enemies' heads.
 func _change_to(which: String) -> void:
 	_open = which
-	for button: Button in [gear, story_button, peek]:
+	for button: Button in [gear, story_button, peek, book_button]:
 		button.visible = which == "main" and (button != peek or Progress.DEVELOPER)
+	# The book is for the wizard's own turn.
+	book_button.disabled = _is_folded
 
 
 func _commands() -> Array[RuneButton]:
@@ -405,9 +412,11 @@ func _fit() -> void:
 	_feet.position.x = maxf(_feet.position.x, margin.x + 2)
 	ring.settle()
 	var right: float = -margin.x - 6
-	for button: Button in [gear, peek, story_button]:
-		if button.visible:
-			button.offset_right = right
-			button.offset_top = 5
-			right -= 29
+	for button: Button in [gear, story_button, book_button]:
+		button.offset_right = right
+		button.offset_top = 5
+		right -= 29
+	# The developer's eye is under them, so messages have as much room as they will for players.
+	peek.offset_right = -margin.x - 6
+	peek.offset_top = 30
 	_charms.position = Vector2(margin.x + 6, 5)

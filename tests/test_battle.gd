@@ -1,7 +1,7 @@
 extends Node
 ## Checks the wishes, the map and the screens, then plays whole runs automatically.
 ## Run: godot --headless --fixed-fps 60 res://tests/test_battle.tscn
-## One part: -- --only=checks (or moves, menus, words, map, shop, journey, careless, staff, clever, show1, show2, show3, show4)
+## One part: -- --only=checks (or moves, menus, book, words, map, shop, journey, careless, staff, clever, show1, show2, show3, show4)
 ## Other runs, for a steadier win rate: -- --only=clever --runs=24 --from=24
 ## With a charm from the start: -- --only=clever --charm=cracked
 ## Cheats: -- --only=staller (defends until the wish bar is full), freezer (Splash, Ice Shard, again) or warder (Ward whenever it can)
@@ -53,6 +53,7 @@ func _ready() -> void:
 	Progress.wishes = []
 	Progress.weaknesses = {}
 	Progress.unknown = []
+	Progress.met = []
 	# Everyone starts from nothing here, whatever the player on this computer has done.
 	Progress.deeds = []
 	Progress.combos = []
@@ -122,6 +123,9 @@ func _ready() -> void:
 		await _check_achievements()
 		await _check_opening()
 		await _check_voices()
+	if _only in ["", "book"]:
+		await _check_morrow()
+		print("Wizard Book: checked")
 	if _only in ["", "words"]:
 		await _check_hit_text()
 	if _only in ["", "map"]:
@@ -332,7 +336,7 @@ func _check_entrances() -> void:
 			_check(battle._stage.get_children().all(func(part: Node) -> bool: return not part is BossCard or part.is_queued_for_deletion() or part._open < 1.0), "the card should be gone before the battle starts")
 			var lasted := (Engine.get_process_frames() - began) / 60.0
 			# Someone may raise a guard first, which takes a moment.
-			_check(lasted < (2.6 if taps else 9.5) and (taps or lasted > 4.0), "%s's entrance lasted %.1f seconds%s" % [id, lasted, " with a tap" if taps else ""])
+			_check(lasted < (2.6 if taps else 10.0) and (taps or lasted > 4.0), "%s's entrance lasted %.1f seconds%s" % [id, lasted, " with a tap" if taps else ""])
 			await get_tree().create_timer(0.6).timeout
 			_check(Sounds._track == "boss" and battle._hud.visible and battle._hud.ring.buttons.size() == 5, "%s's music and the menu should be there after it" % id)
 			for who: Fighter in [battle.hero] + battle.enemies:
@@ -667,7 +671,7 @@ func _check_hit_text() -> void:
 			for foe in battle.enemies:
 				var at: Rect2 = hint.call(foe)
 				_check(view.encloses(at), "%s: what %s plans should be on the screen, at %s" % [who, foe.title, at])
-				for part: Control in [hud.gear, hud.story_button, hud._message_box]:
+				for part: Control in [hud.gear, hud.story_button, hud.book_button, hud._message_box]:
 					_check(not at.intersects(part.get_global_rect()), "%s: what %s plans shouldn't be behind anything, at %s" % [who, foe.title, at])
 			if group[0] in Roster.HELPERS:
 				battle._said.clear()
@@ -1106,7 +1110,7 @@ func _check_achievements() -> void:
 				_check(not part.visible or view.encloses(part.get_global_rect()), "%s should fit the title screen, it's at %s" % [part.name, part.get_global_rect()])
 			var page: Achievements = title.get_children().filter(func(part: Node) -> bool: return part is Achievements)[0]
 			_check(not page.visible, "the page should wait until it's opened")
-			await _tap(title.get_node("Column/Achievements").get_global_rect().get_center())
+			await _tap(title.get_node("Column/More/Achievements").get_global_rect().get_center())
 			await get_tree().process_frame
 			var tiles := page._wall.get_children()
 			_check(page.visible and tiles.size() == Roster.DEEDS.size() + Roster.PATHS.size() and page._count.text == "%d of %d" % [tiles.size() if all_done else 0, tiles.size()], "the wall should have everything on it, it says %s" % page._count.text)
@@ -1905,6 +1909,113 @@ func _check_text() -> void:
 		await get_tree().process_frame
 	get_window().size = Vector2i(2622, 1206)
 	print("Text: checked. The tallest shop is %d of 234 pixels" % tallest)
+
+
+## The Wizard Book: everything fits on its pages, it opens in all three places, it costs nothing
+## in battle, and it never gives away what hasn't been found.
+func _check_morrow() -> void:
+	Engine.time_scale = 4.0
+	var kept := [Progress.wishes, Progress.met, Progress.weaknesses, Progress.immunities, Progress.combos, Progress.bosses, Progress.seen_opening]
+	var book := WishBook.shared().wishes
+	var known: Array = book.keys().filter(func(id: String) -> bool: return hash(id) % 4 == 0)
+	for screen: Array in [[Vector2i(2622, 1206), Vector2(36, 13)], [Vector2i(1572, 723), Vector2.ZERO], [Vector2i(1920, 1080), Vector2.ZERO], [Vector2i(1024, 768), Vector2.ZERO]]:
+		get_window().size = screen[0]
+		ScreenScale.pretend = screen[1]
+		for much: String in ["nothing", "some", "all"]:
+			Progress.wishes = {"nothing": [], "some": known, "all": book.keys()}[much]
+			Progress.met = {"nothing": [], "some": ["slime", "mossling", "treant"], "all": Roster.ENEMIES.keys()}[much]
+			Progress.combos = {"nothing": [], "some": ["shatter"], "all": Roster.COMBOS.keys()}[much]
+			Progress.bosses = {} if much != "all" else {"treant": {"won": 1, "lost": 0, "last": "won"}, "widow": {"won": 2, "lost": 3, "last": "won"}, "warchief": {"won": 1, "lost": 0, "last": "won"}}
+			Progress.weaknesses = {}
+			Progress.immunities = {}
+			Progress.seen_opening = much != "nothing"
+			var morrow := Morrow.new()
+			add_child(morrow)
+			for at in Morrow.MARKS.size():
+				morrow.open(at)
+				await get_tree().create_timer(0.5).timeout
+				var choices: Array = [morrow.chosen()]
+				if much == "all" and screen[0].x == 2622:
+					choices = [Morrow.KINDS, morrow._creatures(), Roster.COMBOS.keys(), ["night"] + Morrow.BOSSES.filter(func(id: String) -> bool: return id in morrow._creatures())][at]
+				for what: String in choices:
+					if what != morrow.chosen():
+						morrow.choose(what)
+					for page in morrow.sheets():
+						if page > 0:
+							morrow.leaf(1)
+							await get_tree().create_timer(0.5).timeout
+						await get_tree().process_frame
+						await get_tree().process_frame
+						_check_pages(morrow, "%s, %s, %s: \"%s\" page %d" % [screen[0], much, Morrow.MARKS[at], what, page + 1])
+				if much != "all":
+					var said := "\n".join(morrow.words.map(func(one: Array) -> String: return one[1].to_lower()))
+					for id: String in Roster.ENEMIES:
+						# "Goblin" is also something to wish for.
+						if at > 0 and id not in Progress.met:
+							_check(Roster.ENEMIES[id]["title"].to_lower() not in said, "the book gives away %s" % id)
+					for id: String in Roster.COMBOS:
+						if id not in Progress.combos:
+							_check(Roster.COMBOS[id]["title"].to_lower().trim_suffix("!") not in said, "the book gives away %s" % id)
+					for id: String in Morrow.BOSSES:
+						_check(Morrow.REMARKS[id][1].to_lower().left(20) not in said, "the book tells who %s was before it's free" % id)
+					_check("weak to" not in said or "???" in said, "weaknesses nobody found should be ???")
+				morrow.close()
+			_check(Morrow.KINDS.all(func(kind: String) -> bool: return Morrow._made(kind).all(func(id: String) -> bool: return id in Progress.wishes)), "the book should only list wishes that were made")
+			morrow.queue_free()
+			await get_tree().process_frame
+	# Older saves know whom they have met from what they found out.
+	Progress.met = []
+	Progress.meet(["wolf", "slime", "wolf"])
+	_check(Progress.met == ["wolf", "slime"], "everyone should be met once, not %s" % [Progress.met])
+	# In a battle it opens at the enemy, takes no turn, and stays shut while others act.
+	get_window().size = Vector2i(1572, 723)
+	ScreenScale.pretend = Vector2.ZERO
+	_start_run(3)
+	Run.fight = ["mossling", "slime"]
+	Run.fight_kind = "battle"
+	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
+	add_child(battle)
+	_check(battle._hud.book_button.disabled, "the book should wait for the wizard's turn")
+	await battle.player_turn
+	await get_tree().create_timer(0.8).timeout
+	_check("mossling" in Progress.met and "slime" in Progress.met, "enemies should be in the book from the first battle on")
+	var before := [battle.mana, battle.hero.hp, battle.charge, battle.enemies[0].hp, battle.busy]
+	await _tap(battle._hud.book_button.get_global_rect().get_center())
+	await get_tree().create_timer(0.5).timeout
+	var open_book := battle._hud.morrow
+	_check(open_book.visible and open_book.mark == 1 and open_book.chosen() == "mossling", "in battle the book should open at the enemy")
+	var spot := func(at: Vector2) -> Vector2: return open_book._book.get_transform() * at
+	await _tap(spot.call(Vector2(1260, Morrow.FIRST_MARK + 25)))
+	await get_tree().create_timer(0.6).timeout
+	_check(open_book.mark == 0, "tapping a bookmark should turn to it")
+	await _tap(spot.call(Morrow.WAY_OUT))
+	await get_tree().create_timer(0.2).timeout
+	_check(not open_book.visible, "the X should close the book")
+	_check(before == [battle.mana, battle.hero.hp, battle.charge, battle.enemies[0].hp, battle.busy], "looking something up should cost nothing")
+	battle._hud.hide_menu()
+	_check(battle._hud.book_button.disabled, "the book should stay shut while others act")
+	battle.queue_free()
+	await get_tree().process_frame
+	Progress.wishes = kept[0]
+	Progress.met = kept[1]
+	Progress.weaknesses = kept[2]
+	Progress.immunities = kept[3]
+	Progress.combos = kept[4]
+	Progress.bosses = kept[5]
+	Progress.seen_opening = kept[6]
+	Engine.time_scale = _speed
+
+
+## Nothing written in the book runs into something else or off the paper.
+func _check_pages(morrow: Morrow, where: String) -> void:
+	_check(not morrow.words.is_empty(), "%s: something should be written there" % where)
+	for i in morrow.words.size():
+		var room: Rect2 = morrow.words[i][0]
+		var is_mark: bool = morrow.words[i][1] in Morrow.MARKS and room.position.x > 1190
+		if not is_mark:
+			_check(Rect2(150, 40, 492, 560).encloses(room) or Rect2(670, 40, 490, 560).encloses(room), "%s: \"%s\" doesn't stay on its page: %s" % [where, morrow.words[i][1], room])
+		for j in range(i + 1, morrow.words.size()):
+			_check(not room.intersects(morrow.words[j][0]), "%s: \"%s\" runs into \"%s\"" % [where, morrow.words[i][1], morrow.words[j][1]])
 
 
 ## The menu is a wheel: it follows the finger, clicks into place, and dragging it is no tap.

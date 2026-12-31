@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.." || exit 2
 source tools/godot.sh || exit 2
 
 parts=("$@")
-[ $# -gt 0 ] || parts=(checks moves menus words map shop journey)
+[ $# -gt 0 ] || parts=(checks moves menus book words map shop journey)
 out="$(mktemp -d)"
 for part in "${parts[@]}"; do
   timeout 400 "$GODOT" --headless --path . --fixed-fps 60 --quit-after 900000 res://tests/test_battle.tscn -- "--only=$part" > "$out/$part.txt" 2>&1 &

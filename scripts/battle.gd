@@ -488,6 +488,7 @@ func _start_fight() -> void:
 		foe.hp = foe.max_hp
 		_fighters.add_child(foe)
 		enemies.append(foe)
+	Progress.meet(Run.fight)
 	for foe in enemies:
 		_make_plan(foe)
 	_log.start(self)

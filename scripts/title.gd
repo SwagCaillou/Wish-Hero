@@ -17,7 +17,10 @@ func _ready() -> void:
 	menu.opening_asked.connect(_tell_story_again)
 	var achievements := Achievements.new()
 	add_child(achievements)
-	$Column/Achievements.pressed.connect(achievements.open)
+	$Column/More/Achievements.pressed.connect(achievements.open)
+	var morrow := Morrow.new()
+	add_child(morrow)
+	$Column/More/Book.pressed.connect(func() -> void: morrow.open())
 	# A run saved by an older version can't be continued.
 	var saved := Run.load_run()
 	$Column/Continue.visible = saved
