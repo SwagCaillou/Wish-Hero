@@ -11,7 +11,7 @@ const TIPS := {
 	"elite": "Skulls are hard fights, but they pay better.",
 	"weakness": "Every enemy fears something. The way it looks is a hint.",
 	"hint": "The symbol over an enemy hints at what it does next.",
-	"slam": "A big blow is coming. Defend to take only half of it.",
+	"slam": "A big blow is coming. Defend to take 50% less.",
 	"mana": "Low on mana? Your staff and defending bring some back.",
 	"weak_wish": "You can wish now, but a full bar makes a wish far stronger.",
 	"full_wish": "Your bar is full. A wish made now has all its power.",

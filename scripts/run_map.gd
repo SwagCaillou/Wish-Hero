@@ -7,8 +7,12 @@ extends RefCounted
 ## them are fights, the mini boss included. Every way has a break in each half, one shop near
 ## the end, so there's gold to spend by then, and a campfire right before the boss.
 ##
-## A stop is {id, col, lane, kind, next, group}. Kinds: start battle elite event
-## camp loot shop blocked clear mini boss. `next` lists the ids you can walk to.
+## Every map also has a hidden grove with something special in it. It lies off the road, only
+## one path leads there, and an ancient tree bars it. Going there takes the place of one stop.
+##
+## A stop is {id, col, lane, kind, next, group}. Kinds: start battle elite event camp loot
+## shop grove mini boss, and clear in older runs. `next` lists the ids you can walk to. A
+## grove also has its prize, and is barred until the tree is gone.
 
 const LANES := 5
 const MINI_COL := 7
@@ -23,6 +27,10 @@ const LATE_BREAKS := {"camp": 5, "event": 3, "loot": 2}
 ## and none in the first stops, when the wizard has little to fight with.
 const ELITE_COLS := [5, 6, 9, 10, 11, 12]
 const ELITE_CHANCE := 0.8
+## Where the grove can be: late enough to have a wish, early enough to be worth it, and never
+## in place of the shop. prizes: what can be there, see MapScreen.
+const GROVE_COLS := [3, 4, 5, 6, 9, 10]
+const PRIZES := ["charm", "spring", "altar", "rune"]
 const FLYING := [
 	"wings", "teleport", "portal", "door", "eagle", "griffin", "raven", "owl", "thunderbird", "wyvern", "unicorn", "djinn", "speed", "bats",
 ]
@@ -36,23 +44,32 @@ static func generate(map_seed: int) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = map_seed
 	var stops := []
-	_add(stops, 0, 2, "start")
-	var last := _half(stops, rng, 0, 1, MINI_COL - 1)
-	var middle := _add(stops, MINI_COL, 2, "mini")
-	for id: int in last:
-		stops[id]["next"].append(middle)
-	last = _half(stops, rng, middle, MINI_COL + 1, REST_COL - MINI_COL)
-	var boss := _add(stops, BOSS_COL, 2, "boss")
-	for id: int in last:
-		stops[id]["next"].append(boss)
-	_choose_kinds(stops, rng)
-	_block_paths(stops, rng)
+	# Now and then there's no room for the grove. Then the next draft will do.
+	while stops.is_empty() or not _hide_grove(stops, rng):
+		stops = _draft(rng)
 	_choose_elites(stops, rng)
 	var in_order := stops.duplicate()
 	in_order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["col"] < b["col"])
 	for stop: Dictionary in in_order:
 		var just_met := _met_before(stops, stop["id"], 3)
 		stop["group"] = Roster.pick_group(stop["kind"], stop["col"], rng, just_met)
+	return stops
+
+
+## The road without the grove, which waits in the last place but one to be put somewhere.
+static func _draft(rng: RandomNumberGenerator) -> Array:
+	var stops := []
+	_add(stops, 0, 2, "start")
+	var last := _half(stops, rng, 0, 1, MINI_COL - 1)
+	var middle := _add(stops, MINI_COL, 2, "mini")
+	for id: int in last:
+		stops[id]["next"].append(middle)
+	last = _half(stops, rng, middle, MINI_COL + 1, REST_COL - MINI_COL)
+	_add(stops, -1, 0, "grove")
+	var boss := _add(stops, BOSS_COL, 2, "boss")
+	for id: int in last:
+		stops[id]["next"].append(boss)
+	_choose_kinds(stops, rng)
 	return stops
 
 
@@ -166,16 +183,25 @@ static func _once_each_way(stops: Array, first_col: int, last_col: int, rng: Ran
 	return picked
 
 
-## Grows an ancient tree across one or two paths, in place of a battle, only where
-## everyone who meets it has another way to go, and it doesn't hide a stop behind it.
-static func _block_paths(stops: Array, rng: RandomNumberGenerator) -> void:
-	for columns: Array in [[MINI_COL + 3, MINI_COL + 4, MINI_COL + 5], [2, 3, 4]]:
-		if columns[0] == 2 and rng.randf() < 0.4:
-			continue
-		var choices := stops.filter(func(stop: Dictionary) -> bool:
-			return stop["col"] in columns and stop["kind"] == "battle" and _has_way_around(stops, stop) and not _hides_another(stops, stop))
-		if not choices.is_empty():
-			choices[rng.randi() % choices.size()]["kind"] = "blocked"
+## Puts the grove over the highest stop of a column. The highest stop of the column before
+## leads there, and from there it goes on to the highest of the next, so no paths cross. The
+## tree on the way in is tall: there has to be room for it, and nothing may be behind it.
+## Returns false when there's no such place.
+static func _hide_grove(stops: Array, rng: RandomNumberGenerator) -> bool:
+	var top := {}
+	for stop: Dictionary in stops:
+		if not top.has(stop["col"]) or stop["lane"] < top[stop["col"]]["lane"]:
+			top[stop["col"]] = stop
+	var places := GROVE_COLS.filter(func(col: int) -> bool:
+		var lane: int = top[col]["lane"]
+		return lane > 0 and top[col - 1]["lane"] > 0 and top[col - 1]["lane"] in [lane, lane - 1])
+	if places.is_empty():
+		return false
+	var col: int = places[rng.randi() % places.size()]
+	var grove: Dictionary = top[-1]
+	grove.merge({"col": col, "lane": top[col]["lane"] - 1, "next": [top[col + 1]["id"]], "barred": true, "prize": PRIZES[rng.randi() % PRIZES.size()]}, true)
+	top[col - 1]["next"].append(grove["id"])
+	return true
 
 
 static func _choose_elites(stops: Array, rng: RandomNumberGenerator) -> void:
@@ -188,9 +214,4 @@ static func _choose_elites(stops: Array, rng: RandomNumberGenerator) -> void:
 
 static func _has_way_around(stops: Array, stop: Dictionary) -> bool:
 	return came_from(stops, stop["id"]).all(func(other: Dictionary) -> bool:
-		return other["next"].any(func(id: int) -> bool: return id != stop["id"] and stops[id]["kind"] not in ["blocked", "elite"]))
-
-
-## Whether a tree here would stand in front of the stop above it.
-static func _hides_another(stops: Array, stop: Dictionary) -> bool:
-	return stops.any(func(other: Dictionary) -> bool: return other["col"] == stop["col"] and other["lane"] == stop["lane"] - 1)
+		return other["next"].any(func(id: int) -> bool: return id != stop["id"] and stops[id]["kind"] not in ["grove", "elite"]))

@@ -2,12 +2,12 @@ class_name BossEntrance
 extends Node
 ## How a boss arrives. The map's music stops and night falls over the forest. A black shape
 ## comes, its eyes light up, and nothing happens for a moment. Then it roars, the light shows
-## what it is, its name slams down and its music starts. A tap skips ahead.
+## what it is, its title card sweeps across the screen (BossCard) and its music starts. A tap skips ahead.
 ##
 ## Roster.ENEMIES says how each boss does it. entrance: "wake" (it was part of the forest all
 ## along), "drop" (from the trees above) or "walk" (heavy steps). eyes: where its eyes can be in
 ## its pictures. eye_spot: their middle while it stands still. eye_light: their color. roar_frame: the picture of its attack it holds while
-## it roars. name_colors: from dark to light.
+## it roars.
 
 const SHAPE := preload("res://assets/shaders/boss_entrance.gdshader")
 const NIGHT := 0.8
@@ -67,27 +67,29 @@ func play(hero: Fighter, foes: Array[Fighter]) -> void:
 			await _walk()
 	await _roar()
 
-	var words := BigWords.new(_boss.title, _boss.data["name_colors"].map(func(color: String) -> Color: return Color(color)))
-	var view := _stage.get_viewport_rect().size
-	words.position = Vector2(maxf(view.x * 0.37, words.wide / 2.0 + 12 + ScreenScale.safe_margin().x), 60).round()
-	_stage.add_child(words)
-	words.slam()
-	_sound("boom", -7.0, 0.8)
-	_sound("heavy", -7.0)
-	_show.blink(0.16, Color(_boss.data["eye_light"]))
-	_show.shake(5.0)
-	await _wait(0.35)
+	if not _hurried:
+		var card := BossCard.new(_boss, _stage.get_viewport_rect().size)
+		_stage.add_child(card)
+		card.open()
+		_sound("swing", -3.0, 0.55)
+		await _wait(0.2)
+		_sound("boom", -7.0, 0.8)
+		_sound("heavy", -7.0)
+		_show.blink(0.12, card.tone)
+		_show.shake(4.0)
+		await _wait(2.0)
+		card.leave()
+		_sound("swing", -8.0, 0.75)
+		await _wait(0.2)
 	if _boss.sprite.animation == "attack":
 		_boss.sprite.play()
-	await _wait(0.75)
 	for helper: Fighter in helpers:
 		helper.position.x = helper.home.x + 200
 		helper.show()
 		_sound(helper.data["sound"], -4.0)
 		_move(helper, "position", helper.home, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	await _wait(0.85)
+	await _wait(0.6)
 
-	words.leave()
 	_show.calm()
 	_move(_hero, "modulate", Color.WHITE, 0.3)
 	_move(_hero, "position", _hero.home, 0.3)

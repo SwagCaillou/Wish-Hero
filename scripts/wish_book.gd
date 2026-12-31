@@ -71,8 +71,8 @@ func _init() -> void:
 			_similar[word] = known
 
 
-## Returns {"ok": false, "reason", "id"} or the finished wish:
-## id, title, kind, types, power, size, all, many, tint, heard_as, and how it
+## Returns {"ok": false, "reason", "id", "words"} or the finished wish:
+## id, title, kind, types, power, size, all, many, tint, and how it
 ## looks: style, picture, actor, flight, effect, extra, impact, beam_tint, on_hero,
 ## muzzle, shots, breath. "ice dragon" and "dragon" are one wish that looks different.
 ##
@@ -80,19 +80,26 @@ func _init() -> void:
 ## holds the kinds already used. `describes` has the ones this wish uses up, and `spent`
 ## the words that add nothing any more. `inflicts` is the chance of each status, and it
 ## never comes from describing words: a flaming turtle doesn't burn anyone.
+##
+## A wish names one thing, with at most one word to describe it, and every word has to be in
+## the book. `reason` says why not: "empty", "not_here", "crowded" (`words` has two of the
+## words that describe it), "used", "bare" (a describing word and nothing else) or "unknown"
+## (`words` has the first word the book doesn't know).
 func read(text: String, used: Array = [], described: Array = []) -> Dictionary:
 	var words := _split(text)
 	if words.is_empty():
-		return {"ok": false, "reason": "empty", "id": ""}
+		return _refusal("empty")
 	var at := 0
 	while at < words.size():
 		if _is_not_here(words, at):
-			return {"ok": false, "reason": "not_here", "id": ""}
+			return _refusal("not_here")
 		at += maxi(_known_length(words, at), 1)
 
 	var found: Array[String] = []
 	var mods: Array[Dictionary] = []
-	var unknown: Array[String] = []
+	# What was typed for each wish, to say it back.
+	var typed := {}
+	var unknown := ""
 	var joined_at := -1
 	var i := 0
 	while i < words.size():
@@ -102,6 +109,7 @@ func read(text: String, used: Array = [], described: Array = []) -> Dictionary:
 			var phrase := " ".join(words.slice(i, i + length))
 			if _word_to_wish.has(phrase):
 				found.append(_word_to_wish[phrase])
+				typed[found[-1]] = phrase
 				taken = length
 			elif modifiers.has(phrase):
 				mods.append(modifiers[phrase].merged({"word": phrase}))
@@ -127,42 +135,32 @@ func read(text: String, used: Array = [], described: Array = []) -> Dictionary:
 			mods.append(modifiers[word].merged({"word": word}))
 		elif _lookup(word) != "":
 			found.append(_lookup(word))
+			typed[found[-1]] = word
 		elif not _ignored.has(word):
-			unknown.append(word)
+			var pair := _split_compound(word)
+			found.append_array(pair)
+			if pair.is_empty() and unknown == "":
+				unknown = word
 
-	# Only fall back to guessing when nothing was understood.
-	var heard_as := ""
-	if found.is_empty():
-		for word in unknown:
-			if _similar.has(word):
-				heard_as = _similar[word]
-				found.append(_word_to_wish[heard_as])
-				break
-			found = _split_compound(word)
-			if not found.is_empty():
-				break
-			var guess := _closest(word)
-			if modifiers.has(guess):
-				mods.append(modifiers[guess].merged({"word": guess}))
-			elif guess != "":
-				found.append(_word_to_wish[guess])
-				heard_as = guess
-				break
+	var describing: Array[String] = []
+	for mod in mods:
+		describing.append(mod["word"])
+	if describing.size() > 1:
+		return _refusal("crowded", describing)
 	var spent: Array[String] = []
-	var kinds := {}
 	for mod: Dictionary in mods.duplicate():
 		if mod["key"] in described:
 			spent.append(mod["word"])
-		if mod["key"] in described or kinds.has(mod["key"]):
 			mods.erase(mod)
-		elif mod["key"] != "":
-			kinds[mod["key"]] = true
 	# "Flying" describes a dagger well enough, but by itself it's a wish to fly.
 	for mod: Dictionary in mods.duplicate():
 		if found.is_empty() and mod.has("alone"):
 			found.append(mod["alone"])
 			mods.erase(mod)
 	var only_described := found.is_empty()
+	# In "frozen blorp", blorp is what they wished for.
+	if only_described and unknown != "":
+		return _refusal("unknown", [unknown])
 	if found.is_empty():
 		for mod in mods:
 			if mod.has("type"):
@@ -174,7 +172,7 @@ func read(text: String, used: Array = [], described: Array = []) -> Dictionary:
 	if found.is_empty() and mods.any(func(mod: Dictionary) -> bool: return mod.get("size", 1.0) > 1.3):
 		found.append("giant")
 	if found.is_empty():
-		return {"ok": false, "reason": "used" if not spent.is_empty() else "unknown", "id": ""}
+		return _refusal("used" if not spent.is_empty() else ("empty" if describing.is_empty() else "bare"), describing)
 
 	# "destroy them with fire" is a fire wish, not a greedy one.
 	if found.any(func(id: String) -> bool: return id != "greed"):
@@ -183,7 +181,7 @@ func read(text: String, used: Array = [], described: Array = []) -> Dictionary:
 	# "fire sword" and "sword of fire" are both swords.
 	var main := found[joined_at - 1] if joined_at > 0 else found[-1]
 	if main in used:
-		return {"ok": false, "reason": "used", "id": main}
+		return _refusal("used", [], main)
 
 	# "ice dragon" is a creature of its own. "Frozen dragon" only looks like one.
 	var nouns := {}
@@ -214,6 +212,9 @@ func read(text: String, used: Array = [], described: Array = []) -> Dictionary:
 	for other in found:
 		for type in wishes[other].get("types", []):
 			if other != main and type not in types:
+				# "Fire" describes the sword in "fire sword" just as "flaming" does.
+				if typed.get(other, other) not in describing:
+					describing.append(typed.get(other, other))
 				if type in described:
 					spent.append(other)
 					continue
@@ -221,6 +222,10 @@ func read(text: String, used: Array = [], described: Array = []) -> Dictionary:
 				describes.append(type)
 				if tint == "" and not wish.has("when"):
 					tint = _type_tint.get(type, "")
+	if describing.size() > 1:
+		return _refusal("crowded", describing)
+	if unknown != "":
+		return _refusal("unknown", [unknown])
 	for mod in mods:
 		if mod["key"] != "" and mod["key"] not in describes and (not mod.has("type") or mod["type"] not in types or only_described or looks_described):
 			describes.append(mod["key"])
@@ -235,18 +240,18 @@ func read(text: String, used: Array = [], described: Array = []) -> Dictionary:
 	return {
 		"ok": true,
 		"id": main,
-		"title": text.strip_edges().to_upper().left(32),
+		"title": text.strip_edges().to_upper(),
 		"kind": "backfire" if greedy else wish.get("kind", "attack"),
 		"types": types,
 		"own": own,
-		"power": clampf(power, 0.7, 1.4),
+		"power": power,
 		"rank": int(wish["rank"]),
 		"hits": wish["hits"],
 		"great": float(wish["great"]),
 		"inflicts": {} if only_described or looks_described else wish.get("inflicts", {}),
 		"describes": describes,
 		"spent": spent,
-		"size": clampf(size, 0.6, 1.8),
+		"size": size,
 		"all": hits_all or many or greedy,
 		"hits_all": hits_all,
 		"many": many,
@@ -266,8 +271,11 @@ func read(text: String, used: Array = [], described: Array = []) -> Dictionary:
 		"enrages": wish.get("enrages", false),
 		"deed": wish.get("deed", ""),
 		"tint": tint,
-		"heard_as": heard_as,
 	}
+
+
+func _refusal(reason: String, words: Array[String] = [], id := "") -> Dictionary:
+	return {"ok": false, "reason": reason, "id": id, "words": words}
 
 
 ## Some wishes come in several kinds. The first one whose words, or type of
@@ -283,7 +291,8 @@ func _variant(wish: Dictionary, said: Dictionary) -> Dictionary:
 
 
 ## Which stretches of the text mean something, as [start, length, state], where state is
-## "rank1" to "rank4" for a wish, "known" for a describing word, "used" or "not_here".
+## "wish" for a wish (its rarity stays a surprise until it's made), "known" for a describing word, "used", or "not_here" for
+## anything that keeps the wish from being made.
 func marks(text: String, used: Array = [], described: Array = []) -> Array:
 	var spots := _words_in.search_all(text)
 	var words := PackedStringArray()
@@ -295,9 +304,11 @@ func marks(text: String, used: Array = [], described: Array = []) -> Array:
 		var state := "not_here" if _is_not_here(words, i) else "known"
 		var length := _known_length(words, i) if state == "known" else _phrase(words, i, _not_here)
 		if length == 0 and not _ignored.has(words[i]) and not _joiners.has(words[i]):
-			var is_done := i < words.size() - 1 or text.ends_with(" ")
-			if _lookup(words[i]) != "" or not _split_compound(words[i]).is_empty() or (is_done and _closest(words[i]) != ""):
+			if _lookup(words[i]) != "" or not _split_compound(words[i]).is_empty():
 				length = 1
+			elif not _could_become(words, i, text):
+				length = 1
+				state = "not_here"
 		if length > 0:
 			var wish := " ".join(words.slice(i, i + length))
 			if state == "known" and (_word_to_wish.get(wish, "") in used or (modifiers.has(wish) and modifiers[wish]["key"] in described) or (length == 1 and _lookup(wish) in used)):
@@ -305,7 +316,7 @@ func marks(text: String, used: Array = [], described: Array = []) -> Array:
 			elif state == "known":
 				var id: String = _word_to_wish.get(wish, _lookup(wish) if length == 1 else "")
 				if id != "" and not modifiers.has(wish):
-					state = "rank%d" % int(wishes[id]["rank"])
+					state = "wish"
 			var last: RegExMatch = spots[i + length - 1]
 			result.append([spots[i].get_start(), last.get_end() - spots[i].get_start(), state])
 		i += maxi(length, 1)
@@ -316,7 +327,7 @@ func marks(text: String, used: Array = [], described: Array = []) -> Array:
 ## that is missing, or when the word is already understood.
 func ghost(text: String, used: Array = []) -> String:
 	var words := _split(text)
-	if words.is_empty() or text.ends_with(" ") or _knows(words[-1]):
+	if words.is_empty() or text.ends_with(" ") or _knows(words[-1]) or _similar.has(words[-1]):
 		return ""
 	for at in words.size():
 		if at + _known_length(words, at) == words.size():
@@ -336,28 +347,57 @@ func ghost(text: String, used: Array = []) -> String:
 	return ""
 
 
-## The one word the book has that's closest to an unknown last word, in meaning or in
-## spelling. Empty when the word is known, or could still become a known one.
+## The first word the book doesn't know. Empty while it could still become a known one.
+func stranger(text: String) -> String:
+	var words := _split(text)
+	var at := _first_unknown(words)
+	return "" if at < 0 or _could_become(words, at, text) else words[at]
+
+
+## The one word the book has that's closest to the first unknown one, in meaning or in
+## spelling. Empty when every word is known, or could still become a known one.
 func similar(text: String, used: Array = []) -> String:
 	var words := _split(text)
-	if words.is_empty() or _knows(words[-1]) or ghost(text) != "" or not _split_compound(words[-1]).is_empty():
+	var at := _first_unknown(words)
+	if at < 0 or (at == words.size() - 1 and ghost(text) != ""):
 		return ""
-	for at in words.size():
-		if at + maxi(_known_length(words, at), _phrase(words, at, _not_here)) == words.size():
-			return ""
-	var typed := words[-1]
+	var typed := words[at]
 	var found: String = _similar.get(typed, "")
 	if found == "":
-		if (_all_words + _similar.keys()).any(func(word: String) -> bool: return word.begins_with(typed)):
+		if _could_become(words, at, text) or (at == words.size() - 1 and _similar.keys().any(func(word: String) -> bool: return word.begins_with(typed))):
 			return ""
 		found = _closest(typed)
 	return "" if _word_to_wish.get(found, "") in used else found
 
 
-## The text with its last word replaced.
-func swap_last(text: String, word: String) -> String:
+## The text with its first unknown word replaced.
+func swap(text: String, word: String) -> String:
 	var words := _split(text)
-	return " ".join(Array(words.slice(0, -1)) + [word]) + " "
+	var at := _first_unknown(words)
+	if at >= 0:
+		words[at] = word
+	return " ".join(words) + " "
+
+
+## The place of the first word the book doesn't know, or -1.
+func _first_unknown(words: PackedStringArray) -> int:
+	var at := 0
+	while at < words.size():
+		var length := maxi(_known_length(words, at), _phrase(words, at, _not_here))
+		if length == 0 and not _knows(words[at]) and _split_compound(words[at]).is_empty():
+			return at
+		at += maxi(length, 1)
+	return -1
+
+
+## Whether the end of the text, with the word at `at` in it, is the start of something in the
+## book: "ham", or "band " on the way to "band of bards".
+func _could_become(words: PackedStringArray, at: int, text: String) -> bool:
+	for from in range(at, maxi(at - _longest, -1), -1):
+		var start := " ".join(words.slice(from)) + (" " if text.ends_with(" ") else "")
+		if _all_words.any(func(word: String) -> bool: return word.begins_with(start)):
+			return true
+	return false
 
 
 ## Fills in the last letters, so wishing for "a giant hamme" works.
@@ -433,9 +473,11 @@ func _lookup(word: String) -> String:
 	return ""
 
 
-## "firehammer" becomes fire and hammer.
+## "firehammer" becomes fire and hammer. "Rodents" doesn't become a rod and ents.
 func _split_compound(word: String) -> Array[String]:
 	var result: Array[String] = []
+	if _similar.has(word):
+		return result
 	for at in range(word.length() - 3, 2, -1):
 		var second := _lookup(word.substr(at))
 		if second != "" and _word_to_wish.has(word.left(at)):

@@ -77,6 +77,8 @@ var web := 0:
 	set(value):
 		web = value
 		queue_redraw()
+## What vines squeeze out of them every turn while they're tangled up.
+var grip := 0
 var hex := 0:
 	set(value):
 		hex = value
@@ -309,8 +311,8 @@ func _bar_width() -> int:
 	return maxi(38, ceili(FitText.width("%d/%d" % [max_hp, max_hp]) / 2.0) * 2 + 6)
 
 
-## Where every symbol goes, as [picture, spot, name, number]. Statuses are beside the health
-## bar, two in a row and then upwards.
+## Where every symbol goes, as [picture, spot, name, number]. An enemy's statuses are beside
+## its health bar, two in a row and then upwards. The wizard's are behind him, one over another.
 func _placed() -> Array:
 	var placed := []
 	if bare or is_away or (aloft > 0.0 and not is_hero):
@@ -318,8 +320,10 @@ func _placed() -> Array:
 	var found := statuses() if alive() else []
 	var at := Vector2.ZERO
 	for i in found.size():
-		if i % 2 == 0:
-			at = Vector2(-18 if is_hero else _bar_width() / 2 + 3, 5 - i / 2 * 12)
+		if is_hero:
+			at = Vector2(-44, -13 - i * 13)
+		elif i % 2 == 0:
+			at = Vector2(_bar_width() / 2 + 3, 5 - i / 2 * 12)
 		var symbol: Texture2D = STATUS[found[i][0]]
 		placed.append([symbol, at - Vector2(0, symbol.get_height() - 11), found[i][0], found[i][1]])
 		at.x += symbol.get_width() + 10

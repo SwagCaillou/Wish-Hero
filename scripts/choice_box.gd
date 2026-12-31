@@ -75,7 +75,7 @@ func ask(title: String, text: String, choices: Array, wares: Array = [], spendin
 	for side in ["top", "bottom"]:
 		_margin.add_theme_constant_override("margin_" + side, 5 if spending else 8)
 	if spending:
-		_hp.show_value(Run.hp, Roster.HERO["hp"])
+		_hp.show_value(Run.hp, Run.max_hp())
 		_mana.show_value(Run.mana, Run.max_mana())
 		_purse.queue_redraw()
 	_title.text = FitText.lines(title, get_viewport_rect().size.x - ScreenScale.safe_margin().x * 2 - (170 if spending else 40), 20)

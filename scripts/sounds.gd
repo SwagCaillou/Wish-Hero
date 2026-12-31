@@ -11,7 +11,9 @@ var _next := 0
 const MUSIC := "res://assets/music/"
 const MUSIC_VOLUME := -9.0
 ## Tracks that should stand out from the rest, and by how much.
-const LOUDER := {"boss": 2.0}
+const LOUDER := {"boss": 2.0, "opening": 7.0}
+## Tracks with an echo around them, as if in a great empty hall.
+const ECHOES := ["opening"]
 
 var _music := AudioStreamPlayer.new()
 var _track := ""
@@ -36,6 +38,15 @@ func _ready() -> void:
 		add_child(voice)
 		_voices.append(voice)
 	set_volumes()
+	var echo := AudioEffectReverb.new()
+	echo.room_size = 0.85
+	echo.damping = 0.6
+	echo.spread = 1.0
+	echo.hipass = 0.15
+	echo.dry = 0.85
+	echo.wet = 0.3
+	AudioServer.add_bus_effect(AudioServer.get_bus_index("Music"), echo)
+	AudioServer.set_bus_effect_enabled(AudioServer.get_bus_index("Music"), 0, false)
 	# Big blows play many sounds at once. This keeps them from distorting.
 	AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
 
@@ -85,6 +96,7 @@ func music(track: String) -> void:
 		if track != _track:
 			return
 		_music.volume_db = MUSIC_VOLUME + LOUDER.get(track, 0.0)
+		AudioServer.set_bus_effect_enabled(AudioServer.get_bus_index("Music"), 0, track in ECHOES)
 		var intro := MUSIC + track + "_intro.ogg"
 		if ResourceLoader.exists(intro) and (track != "map" or not _places.has(track)):
 			_music.stream = load(intro)

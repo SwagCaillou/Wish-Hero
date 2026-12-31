@@ -3,6 +3,9 @@ extends Control
 ## Everything stands still while this is open. Music and sounds, screen shake, and the ways out
 ## of a run. The gear in the corner opens it.
 
+## The player wants to see how the story begins once more.
+signal opening_asked
+
 ## Where it is: "title", "map" or "battle".
 var _where := ""
 var _panel := PanelContainer.new()
@@ -58,6 +61,12 @@ func _show_settings() -> void:
 	shake.size_flags_horizontal = SIZE_SHRINK_CENTER
 	_column.add_child(shake)
 	if _where == "title":
+		if Progress.seen_opening:
+			var story := _button("Watch the opening", func() -> void:
+				close()
+				opening_asked.emit())
+			story.size_flags_horizontal = SIZE_SHRINK_CENTER
+			_column.add_child(story)
 		_add_row([_button("Done", close, true)])
 		return
 	_add_row([

@@ -4,11 +4,16 @@ extends Control
 ## wishes that can be tried; the screen that opened it decides what happens.
 
 signal wished(text: String)
+## The player asked for something with a word the book doesn't know.
+signal misunderstood(text: String)
 signal closed
 
 const NOT_HERE := "There is no such thing in this world."
 const USED := "You already wished for that this run."
-const HELP := "Colored words hold power. Each works once per run."
+const HELP := "Name one thing, with one word to describe it. Each works once per run."
+const UNKNOWN := "The magic doesn't know the word \"%s\"."
+const CROWDED := "Only one word can describe a wish. Choose \"%s\" or \"%s\"."
+const BARE := "\"%s\" only describes something. Name a thing too."
 const RANKS := ["", "Common", "Rare", "Epic", "Legendary"]
 const SPENT := "You already described a wish that way this run, so \"%s\" adds nothing."
 const POWER := ["Your bar isn't full, so this wish will be weakened.", "Your bar is full. This wish will have all its power!"]
@@ -31,8 +36,19 @@ func _init(book: WishBook) -> void:
 	_book = book
 	set_anchors_preset(PRESET_FULL_RECT)
 	hide()
-	var dim := ColorRect.new()
-	dim.color = Color(0.04, 0.02, 0.1, 0.62)
+	# Nearly solid behind the words, so what's on the screen doesn't run through them.
+	var night := Gradient.new()
+	night.offsets = [0.0, 0.42, 0.62]
+	night.colors = [Color(0.04, 0.02, 0.1, 0.96), Color(0.04, 0.02, 0.1, 0.94), Color(0.04, 0.02, 0.1, 0.62)]
+	var shades := GradientTexture2D.new()
+	shades.gradient = night
+	shades.width = 1
+	shades.height = 280
+	shades.fill_to = Vector2(0, 1)
+	var dim := TextureRect.new()
+	dim.texture = shades
+	dim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	dim.mouse_filter = MOUSE_FILTER_STOP
 	dim.set_anchors_preset(PRESET_FULL_RECT)
 	add_child(dim)
 
@@ -64,7 +80,7 @@ func _init(book: WishBook) -> void:
 	similar.focus_mode = FOCUS_NONE
 	similar.pressed.connect(func() -> void:
 		Sounds.play("pick")
-		set_text(_book.swap_last(input.text, _book.similar(input.text, Run.used_wishes))))
+		set_text(_book.swap(input.text, _book.similar(input.text, Run.used_wishes))))
 	var middle := CenterContainer.new()
 	middle.custom_minimum_size.y = 24
 	middle.add_child(similar)
@@ -117,16 +133,32 @@ func submit(text: String) -> void:
 			refuse(NOT_HERE)
 		"used":
 			refuse(USED)
+		"crowded":
+			refuse(CROWDED % idea["words"].slice(0, 2), false)
+		"bare":
+			refuse(BARE % idea["words"][0], false)
+		"unknown":
+			var word: String = idea["words"][0]
+			Progress.note_unknown(word)
+			misunderstood.emit(text)
+			refuse(UNKNOWN % _short(word), false)
+			# Ready to be typed over, without losing the rest of the wish.
+			var at := input.text.to_lower().find(word)
+			if at >= 0:
+				input.select(at, at + word.length())
+				input.caret_column = at + word.length()
 		_:
 			close()
 			wished.emit(text)
 
 
-func refuse(why: String) -> void:
+## afresh: whether the next letter starts the wish over.
+func refuse(why: String, afresh := true) -> void:
 	_say(why, true)
 	Sounds.play("refuse")
 	input.edit()
-	input.select_all()
+	if afresh:
+		input.select_all()
 
 
 ## Colors the words the magic understands and offers a nearly typed word's last letters.
@@ -138,12 +170,18 @@ func _look_at(text: String) -> void:
 	_power.visible = not similar.visible
 	var idea := _book.read(text, Run.used_wishes, Run.described)
 	var problem: String = {"not_here": NOT_HERE, "used": USED}.get(idea.get("reason", ""), "")
+	if idea.get("reason", "") == "crowded":
+		problem = CROWDED % idea["words"].slice(0, 2)
+	elif _book.stranger(text) != "" and problem == "":
+		problem = UNKNOWN % _short(_book.stranger(text))
 	_power.text = POWER[int(charge >= 1.0)]
-	if idea["ok"]:
-		_power.text = "%s wish%s" % [RANKS[idea["rank"]], " at full power!" if charge >= 1.0 else ", but weakened: your bar isn't full."]
 	if problem == "" and not idea.get("spent", []).is_empty():
 		problem = SPENT % idea["spent"][0]
 	_say(problem if problem != "" else HELP, problem != "")
+
+
+func _short(word: String) -> String:
+	return word if word.length() < 22 else word.left(20) + ".."
 
 
 func _say(text: String, is_problem: bool) -> void:

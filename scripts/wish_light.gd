@@ -9,6 +9,10 @@ var tone := Color.WHITE
 var pull := 0.0
 var gather_at := Vector2.ZERO
 var ground := Vector2.ZERO
+## For legendary wishes: rays that turn slowly around a spot, and gold that rains all over.
+var rays := 0.0
+var rays_at := Vector2.ZERO
+var rain := 0.0
 
 var _paper := Node2D.new()
 var _screen := SubViewport.new()
@@ -19,6 +23,8 @@ var _shafts: Array = []
 var _drops: Array = []
 var _splashes: Array = []
 var _owed := 0.0
+var _gold: Array = []
+var _gold_owed := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -92,14 +98,31 @@ func _process(delta: float) -> void:
 		drop["going"] *= 1.0 - delta * 1.6
 		drop["at"] += drop["going"] * delta
 	_drops = _drops.filter(func(drop: Dictionary) -> bool: return drop["age"] < drop["life"])
-	for lit: Dictionary in _shafts + _splashes:
+	_gold_owed += delta * rain * 95.0
+	while _gold_owed >= 1.0:
+		_gold_owed -= 1.0
+		_gold.append({"at": Vector2(_rng.randf() * _screen.size.x, _rng.randf_range(-20, _screen.size.y * 0.7)), "fall": _rng.randf_range(16, 52), "turn": _rng.randf() * TAU, "big": _rng.randf() < 0.22, "age": 0.0, "life": _rng.randf_range(0.7, 1.7)})
+	for lit: Dictionary in _shafts + _splashes + _gold:
 		lit["age"] += delta
+	_gold = _gold.filter(func(flake: Dictionary) -> bool: return flake["age"] < flake["life"])
 	_shafts = _shafts.filter(func(shaft: Dictionary) -> bool: return shaft["age"] < shaft["life"])
 	_splashes = _splashes.filter(func(burst: Dictionary) -> bool: return burst["age"] < 0.6)
 	_paper.queue_redraw()
 
 
 func _paint() -> void:
+	if rays > 0.02:
+		_paint_rays()
+	for flake: Dictionary in _gold:
+		var part: float = flake["age"] / flake["life"]
+		var spot: Vector2 = (flake["at"] + Vector2(sin(flake["turn"] + _time * 2.0) * 5.0, flake["fall"] * flake["age"])).round()
+		# It catches the light as it turns.
+		var shine := sin(part * PI) * (0.35 + 0.65 * absf(sin(flake["turn"] + _time * 6.0)))
+		_paper.draw_rect(Rect2(spot, Vector2.ONE), _dim(Color.WHITE, shine))
+		if flake["big"]:
+			for way: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+				_paper.draw_rect(Rect2(spot + way, Vector2.ONE), _dim(tone.lerp(Color("ffd860"), 0.7), shine * 0.85))
+				_paper.draw_rect(Rect2(spot + way * 2, Vector2.ONE), _dim(tone.lerp(Color("ffc030"), 0.7), shine * 0.4))
 	if _core > 0.02:
 		# The ground glows where the shafts rise, and the staff fills up with light.
 		for i in 6:
@@ -126,6 +149,20 @@ func _paint() -> void:
 		var size: float = drop["size"] * (0.35 + left * 0.65)
 		_paper.draw_circle(drop["at"].round(), size + 1.0, _dim(shade, 0.55 * left))
 		_paper.draw_circle(drop["at"].round(), size * 0.6, _dim(shade.lerp(Color.WHITE, 0.75), minf(1.0, left * 1.6)))
+
+
+## Long and short rays that turn around the word, brighter near the middle and fine at the tips.
+func _paint_rays() -> void:
+	var gold := Color("ffc23a")
+	for i in 18:
+		var way := i * TAU / 18 + _time * 0.32 * (1 if i % 2 == 0 else -1)
+		var far := (176.0 if i % 2 == 0 else 104.0) * (0.55 + 0.45 * rays) * (0.86 + 0.14 * sin(_time * 5.0 + i * 1.9))
+		var half := 0.13 if i % 2 == 0 else 0.09
+		for layer in 7:
+			var reach := far * (1.0 - layer * 0.12)
+			var wide := half * (1.0 - layer * 0.09)
+			var bend := reach * 0.36
+			_paper.draw_colored_polygon(PackedVector2Array([rays_at, rays_at + Vector2.from_angle(way - wide) * bend, rays_at + Vector2.from_angle(way) * reach, rays_at + Vector2.from_angle(way + wide) * bend]), _dim(gold.lerp(Color.WHITE, layer * 0.05), rays * (0.07 + layer * 0.075)))
 
 
 ## Spikes of light shoot out, then let go of the middle and thin away.

@@ -18,6 +18,7 @@ const NIGHT := {
 	"camp": Color(0.30, 0.33, 0.52), "shop": Color(0.36, 0.38, 0.54), "loot": Color(0.42, 0.48, 0.56), "spring": Color(0.36, 0.52, 0.56),
 	"traveler": Color(0.40, 0.45, 0.60), "ring": Color(0.33, 0.32, 0.54), "cache": Color(0.44, 0.50, 0.52), "stone": Color(0.36, 0.41, 0.56),
 	"lights": Color(0.22, 0.28, 0.46), "shrine": Color(0.32, 0.26, 0.40), "bridge": Color(0.27, 0.33, 0.48), "nest": Color(0.52, 0.60, 0.58), "mirror": Color(0.34, 0.42, 0.58),
+	"grove_charm": Color(0.60, 0.62, 0.50), "grove_spring": Color(0.56, 0.64, 0.54), "grove_altar": Color(0.60, 0.60, 0.52), "grove_rune": Color(0.56, 0.60, 0.56),
 }
 
 var place := ""
@@ -92,6 +93,8 @@ func _ready() -> void:
 			_nest()
 		"mirror":
 			_mirror()
+		"grove_charm", "grove_spring", "grove_altar", "grove_rune":
+			_grove(place.trim_prefix("grove_"))
 	_build_panel(margin)
 
 
@@ -116,7 +119,7 @@ func ask(text: String, choices: Array) -> int:
 		button.text = choices[i]
 		button.theme_type_variation = &"GoldButton"
 		button.focus_mode = FOCUS_NONE
-		button.custom_minimum_size = Vector2(maxf(112, FitText.width(choices[i]) + 22), 27)
+		button.custom_minimum_size = Vector2(maxf(112 if choices.size() < 4 else 92, FitText.width(choices[i]) + 22), 27)
 		button.pressed.connect(func() -> void:
 			Sounds.play("tap")
 			picked.emit(i))
@@ -156,7 +159,7 @@ func react(gains: Dictionary) -> void:
 
 
 func _show_numbers() -> void:
-	_hp.show_value(Run.hp, Roster.HERO["hp"])
+	_hp.show_value(Run.hp, Run.max_hp())
 	_mana.show_value(Run.mana, Run.max_mana())
 	_wish.show_value(Run.charge, 1.0, "FULL" if Run.charge >= 1.0 else "%d%%" % int(Run.charge * 100))
 
@@ -360,6 +363,35 @@ func _mirror() -> void:
 	_put("pond_edge", Vector2(_middle, _ground + 34), Color(0.75, 0.85, 0.85))
 	_light(Vector2(_middle, _ground + 2), Color("7cc4ff"), 90, 0.4, 1.3, 0.3)
 	_effect("fireflies", Vector2(_middle + 70, _ground - 40), 1.0)
+
+
+## The place behind the ancient tree. Nowhere else in the forest is the light this warm.
+func _grove(prize: String) -> void:
+	var spot := Vector2(_middle + 56, _ground + 7)
+	_light(spot + Vector2(0, -30), Color("ffd87a"), 120, 0.75, 1.3, 0.22)
+	match prize:
+		"charm":
+			_chest = _put("chest", spot, Color(1.0, 0.97, 0.9))
+			_effect("treasure-glint", spot + Vector2(15, -24), 1.0)
+		"spring":
+			_effect("healing-spring", spot + Vector2(-2, -12), 1.0)
+			_effect("lotus-bloom", spot + Vector2(24, -8), 1.0, true)
+		"altar":
+			_put("statue", spot, Color(1.0, 0.95, 0.82))
+			_effect("prayer-motes", spot + Vector2(0, -56), 1.0)
+		"rune":
+			_put("stone", spot, Color(0.98, 0.95, 0.88))
+			var runes := _put("stone_runes", spot, Color.WHITE)
+			runes.material = CanvasItemMaterial.new()
+			runes.material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+			_pulses.append(runes)
+			_effect("magic-motes", spot + Vector2(0, -46), 1.0)
+	_put("mushroom_1", spot + Vector2(-40, 1), Color(0.98, 0.95, 0.85))
+	_put("mushroom_3", spot + Vector2(50, 2), Color(0.98, 0.95, 0.85))
+	_light(spot + Vector2(-78, -66), Color("ffe9a8"), 90, 0.4, 0.8, 0.3)
+	_effect("fireflies", spot + Vector2(-34, -52), 1.0)
+	_effect("pollen-drift", spot + Vector2(26, -60), 1.0)
+	_hero.modulate = Color(1.0, 0.96, 0.88)
 
 
 # --- What they're made of ---

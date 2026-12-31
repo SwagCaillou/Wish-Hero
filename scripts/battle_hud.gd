@@ -3,8 +3,8 @@ extends CanvasLayer
 ## Everything on top of the battle: bars, the menu and messages.
 ## It only shows things and reports taps; battle.gd makes the decisions.
 ##
-## Spells and items open a bigger menu with a card for each, and the battle moves up to make
-## room. Anything meant for one enemy asks who it's for afterwards.
+## The menu is on the magic circle around the wizard, see RuneRing. Spells and items take the
+## same places. Anything meant for one enemy asks who it's for afterwards.
 
 ## action is "attack", "defend", "spell" or "item"; index picks the spell or item.
 signal chosen(action: String, index: int)
@@ -12,29 +12,27 @@ signal chosen(action: String, index: int)
 signal went_back
 ## Another menu is open now: "main", "spells", "items" or "target".
 signal opened(which: String)
-## The menu is this much taller than usual now.
-signal grew(by: float)
 
-const HEIGHT := 50
+const COMMAND_ICONS := {
+	"attack": preload("res://assets/ui/plan_attack.png"), "spells": preload("res://assets/ui/plan_trick.png"),
+	"item": preload("res://assets/wares/potion.png"), "defend": preload("res://assets/ui/plan_guard.png"),
+}
 
 var wish_box: WishBox
 var choice_box := ChoiceBox.new()
-var menu := HBoxContainer.new()
-## The cards of the bigger menu.
-var cards := GridContainer.new()
+var ring := RuneRing.new()
 var pause_menu := PauseMenu.new("battle")
-## Tips for new players, right under the messages.
-var tip := TipNote.new(func(_size: Vector2) -> Vector2: return Vector2(_root.size.x / 2, _message_box.position.y + (_message_box.size.y + 5 if _message_box.visible else 0.0)))
+## Tips for new players, right under the messages and clear of the menu's words.
+var tip := TipNote.new(func(room: Vector2) -> Vector2: return Vector2(maxf(_root.size.x / 2, ring.words_end() + 6 + room.x / 2), _message_box.position.y + (_message_box.size.y + 5 if _message_box.visible else 0.0)))
+## Answers how far to the right the menu's words can go before they're in someone's way.
+var free_until := func() -> float: return 300.0
 
 var _root := Control.new()
-var _bottom := PanelContainer.new()
-var _list := HBoxContainer.new()
-var _prompt := HBoxContainer.new()
-var _question := Label.new()
 var _tags: Array[FoeTag] = []
-var _hp := StatBar.new("HP", Color("d64444"))
-var _mana := StatBar.new("MP", Color("4c88dc"))
-var _wish := StatBar.new("WISH", Color("e0a024"))
+## Health and mana, at the wizard's feet.
+var _feet := Control.new()
+var _hp := FootBar.new(Color("e04a48"), Color("8a1c2c"), Vector2(72, 11))
+var _mana := FootBar.new(Color("4c98f0"), Color("1c3c98"), Vector2(64, 9))
 ## What is happening, one line under another. Only what the wizard and the enemies do: what's
 ## known about an enemy is over its head, see FoeTag.
 var _message := VBoxContainer.new()
@@ -48,6 +46,17 @@ var _state := {}
 var _skip := false
 ## Which menu is open: "main", "spells", "items" or "target".
 var _open := "main"
+## The menu is folded up while anyone acts.
+var _is_folded := true
+## Some of the spells or items need two lines for what they do.
+var _is_tall := false
+## The place on the circle that was used last. It glows.
+var _last_place := 0
+## How far each menu is turned in this battle. The first spell and the first item begin in the
+## middle, with the way back right above them.
+var _turns := {"spells": 2, "items": 2}
+## The wish bar as the menu last showed it.
+var _seen_charge := 0.0
 ## Returns the symbols beside everyone in the battle, for SymbolTip.
 var _fighter_symbols: Callable
 
@@ -57,37 +66,14 @@ func setup(book: WishBook, find_symbols: Callable, story: BattleStory) -> void:
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
-
-	var stats := VBoxContainer.new()
-	stats.add_theme_constant_override("separation", 1)
-	stats.alignment = BoxContainer.ALIGNMENT_CENTER
-	for bar: StatBar in [_hp, _mana, _wish]:
-		bar.custom_minimum_size.x = 92
-		stats.add_child(bar)
-	menu.add_theme_constant_override("separation", 2)
-	cards.columns = 2
-	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for side in ["h_separation", "v_separation"]:
-		cards.add_theme_constant_override(side, 2)
-	_list.add_theme_constant_override("separation", 3)
-	_list.add_child(cards)
-	_list.add_child(_back_button(func() -> void: show_menu()))
-	_question.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_question.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_question.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_question.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_prompt.add_child(_question)
-	_prompt.add_child(_back_button(func() -> void: went_back.emit()))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	row.add_child(stats)
-	for part: Control in [menu, _list, _prompt]:
-		part.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(part)
-	_bottom.add_child(row)
-	_bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_root.add_child(_bottom)
+	_feet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mana.position = Vector2(4, 13)
+	_feet.add_child(_hp)
+	_feet.add_child(_mana)
+	_root.add_child(_feet)
+	_root.add_child(ring)
+	ring.blocked = func() -> bool: return _is_folded or wish_box.visible or choice_box.visible or story_panel.visible or pause_menu.visible
+	ring.turned.connect(func(places: int) -> void: _turns[_open] = places)
 
 	_message.add_theme_constant_override("separation", 0)
 	_message.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -101,7 +87,9 @@ func setup(book: WishBook, find_symbols: Callable, story: BattleStory) -> void:
 	story_button.pressed.connect(func() -> void:
 		Sounds.play("tap")
 		story_panel.toggle())
-	story_panel.visibility_changed.connect(_place_message)
+	story_panel.visibility_changed.connect(func() -> void:
+		ring.visible = not story_panel.visible
+		_place_message())
 	_root.add_child(story_panel)
 	# Above the panel, so the same button closes it.
 	for button: Button in [gear, peek, story_button]:
@@ -121,19 +109,16 @@ func setup(book: WishBook, find_symbols: Callable, story: BattleStory) -> void:
 
 func set_state(state: Dictionary) -> void:
 	_state = state
-	_hp.show_value(state["hp"], state["max_hp"], "%d/%d +%d" % [state["hp"], state["max_hp"], state["block"]] if state["block"] > 0 else "")
+	_hp.show_value(state["hp"], state["max_hp"], state["block"])
 	_mana.show_value(state["mana"], state["max_mana"])
-	var charge: float = state["charge"]
-	_wish.notch = state["wish_ready"]
-	_wish.color = Color("ffc53a") if charge >= 1.0 else Color("b5802a")
-	wish_box.charge = charge
-	_wish.show_value(charge, 1.0, "FULL" if charge >= 1.0 else ("WEAK" if charge >= state["wish_ready"] else "%d%%" % int(charge * 100)))
+	wish_box.charge = state["charge"]
 
-## Slides in after a boss's entrance, which has the screen to itself.
+
+## Comes in after a boss's entrance, which has the screen to itself.
 func arrive() -> void:
 	show()
-	var rest := _bottom.position.y
-	create_tween().tween_property(_bottom, "position:y", rest, 0.35).from(rest + HEIGHT + 6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	var rest := _feet.position.y
+	create_tween().tween_property(_feet, "position:y", rest, 0.35).from(rest + 50).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 ## One message above the battle, or none.
 func say(text: String) -> void:
@@ -154,11 +139,14 @@ func tell(lines: Array) -> void:
 	_place_message()
 
 
-## Someone in the battle speaks.
-func speak(foe: Fighter, line: String) -> void:
-	var bubble := SpeechBubble.new(foe, line)
+## Someone in the battle speaks. who and tone: for someone other than they seem.
+func speak(foe: Fighter, line: String, who := "", tone := Color.TRANSPARENT) -> void:
+	var bubble := SpeechBubble.new(foe, line, who, tone)
+	bubble.roof = roof
+	bubble.free_from = func() -> float: return ring.words_end() + 8
 	_root.add_child(bubble)
-	_root.move_child(bubble, 0)
+	# In front of the ribbons, which fade out there, and behind everything else.
+	_root.move_child(bubble, ring.get_index() + 1)
 
 
 ## Everything written above the battle right now.
@@ -179,7 +167,14 @@ func roof(left: float, right: float) -> float:
 
 func _place_message() -> void:
 	_message_box.visible = _message.get_child_count() > 0 and not story_panel.visible and _open == "main"
+	var told := _message.get_children()
+	for label: Label in told:
+		label.show()
 	_message_box.reset_size()
+	# While the menu is there, the newest lines are above it. The rest is in the battle log.
+	while not _is_folded and told.size() > 1 and _message_box.size.y + 5 > ring.top() + 10:
+		told.pop_front().hide()
+		_message_box.reset_size()
 	_message_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 5)
 
 
@@ -234,43 +229,63 @@ func _symbols() -> Array:
 	return [] if wish_box.visible or choice_box.visible or story_panel.visible or pause_menu.visible else _charms.symbols() + _fighter_symbols.call()
 
 
+## Puts a menu on the circle: "main", "spells" or "items". For "target" see ask_target.
 func show_menu(which := "main") -> void:
-	_open = which
-	menu.visible = which == "main"
-	_list.visible = which in ["spells", "items"]
-	_prompt.visible = which == "target"
-	# Names go where these are, over the enemies' heads.
-	for button: Button in [gear, story_button, peek]:
-		button.visible = which == "main" and (button != peek or Progress.DEVELOPER)
+	var is_new_turn := _is_folded
+	_is_folded = false
+	_change_to(which)
+	var buttons: Array[RuneButton] = []
+	var lit := -1
 	match which:
 		"main":
-			_fill_main()
+			buttons = _commands()
+			lit = _last_place
 		"spells":
 			var known: Array = _state["spells"].keys()
-			_fill_cards(known.map(func(i: int) -> Control:
-				var cost: int = _state["spells"][i]
-				return _card({"kind": "spell", "id": i}, "%d MP" % cost, _state["mana"] >= cost, "spell", i)), Run.MAX_SPELLS)
+			_is_tall = range(known.size()).any(func(i: int) -> bool: return FitText.width(Wares.does({"kind": "spell", "id": known[i]})) > _words_room(RuneRing.PLACES / 2, false))
+			for i in Run.MAX_SPELLS:
+				buttons.append(_ware({"kind": "spell", "id": known[i]}, i) if i < known.size() else _empty(i))
+			buttons.append(_back(RuneRing.PLACES - 1, show_menu))
 		"items":
-			_fill_cards(_carried().map(func(i: int) -> Control: return _card({"kind": "item", "id": i}, "", true, "item", i)), 2)
+			var carried := _carried()
+			_is_tall = range(carried.size()).any(func(i: int) -> bool: return FitText.width(Wares.does({"kind": "item", "id": carried[i]})) > _words_room(RuneRing.PLACES / 2, false))
+			for i in Run.MAX_ITEMS:
+				buttons.append(_ware({"kind": "item", "id": carried[i]}, i) if i < carried.size() else _empty(i))
+			buttons.append(_back(RuneRing.PLACES - 1, show_menu))
+	ring.lay(buttons, is_new_turn, lit, _seen_charge, _turns.get(which, 0))
+	_seen_charge = _state["charge"]
 	_place_message()
 	opened.emit(which)
-	# The words decide how tall the cards are, which takes a moment to work out.
-	for frame in 2:
-		if is_inside_tree():
-			await get_tree().process_frame
-	if _open == which and is_inside_tree():
-		grew.emit(maxf(_bottom.size.y - HEIGHT, 0.0))
-
 
 func open_menu() -> String:
 	return _open
 
 
-## Asks who something is for. The answer is a tap on an enemy, which battle.gd notices.
-func ask_target(what: String) -> void:
-	_question.text = "%s\nWho is it for?" % what
-	show_menu("target")
-
+## Asks who something is for: only that stays on the circle, with a way back. The answer is a
+## tap on an enemy, which battle.gd notices. action, index: as in chosen, or "wish".
+func ask_target(what: String, action: String, index := 0) -> void:
+	_is_folded = false
+	_change_to("target")
+	var picked: RuneButton
+	# It stays where it was, however the wheel was turned.
+	var turn: int = _turns.get("spells" if action == "spell" else "main", 0)
+	match action:
+		"attack":
+			picked = _command("Attack", "", "attack", 0)
+		"spell":
+			picked = _ware({"kind": "spell", "id": index}, _state["spells"].keys().find(index))
+			picked.cost = ""
+		_:
+			picked = RuneButton.new({"look": "wish", "fill": RuneArt.FILLS["wish"], "place": 2, "charge": _state["charge"], "notch": _state["wish_ready"]})
+	picked.place = posmod(picked.place + turn, RuneRing.PLACES)
+	picked.title = FitText.lines(what, (_words_room(picked.place, true) - 8) / (1.6 if picked.place == RuneRing.PLACES / 2 and picked.look == "plain" else 1.0))
+	picked.about = "Who is it for?"
+	picked.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# The way back is in the middle, like everywhere else, unless the wish is there.
+	var buttons: Array[RuneButton] = [picked, _back(3 if picked.place == 2 else 2, went_back.emit)]
+	ring.lay(buttons, false, picked.place, _state["charge"])
+	_place_message()
+	opened.emit("target")
 
 ## Names over the enemies' heads, with what's known about each. Empty to take them away.
 func show_tags(foes: Array, known: Callable) -> void:
@@ -281,46 +296,90 @@ func show_tags(foes: Array, known: Callable) -> void:
 	# Whatever is being said makes room for the names.
 	for part in _root.get_children():
 		if part is SpeechBubble:
-			part.visible = foes.is_empty()
+			part.visible = foes.is_empty() or _open == "main"
 	for foe: Fighter in foes:
 		var tag := FoeTag.new(foe, known.call(foe))
 		_tags.append(tag)
+		if _open == "main":
+			tag.roof = roof  # Only here are there buttons above it.
 		tag.beside = foes.filter(func(other: Fighter) -> bool: return other.home.x > foe.home.x and other.data.has("hint")).pop_front()
 		_root.add_child(tag)
 		_root.move_child(tag, 0)
 
 
-func _fill_main() -> void:
-	for button in menu.get_children():
-		menu.remove_child(button)
-		button.queue_free()
-	_add_button(MainButton.new("Attack", [_state["attack"], "+%d MP" % Battle.ATTACK_MANA]), func() -> void: chosen.emit("attack", 0))
-	_add_button(MainButton.new("Defend", ["Half damage", "+%d MP" % Battle.GUARD_MANA]), func() -> void: chosen.emit("defend", 0))
-	_add_button(MainButton.new("Spells", ["%d known" % _state["spells"].size()]), show_menu.bind("spells"))
-	_add_button(MainButton.new("Items", ["%d of %d" % [_carried().size(), Run.MAX_ITEMS]]), show_menu.bind("items"), not _carried().is_empty())
-	_add_button(WishButton.new(_state["charge"] >= 1.0), wish_box.open, _state["charge"] >= _state["wish_ready"])
+## Names go where the buttons in the corner are, over the enemies' heads.
+func _change_to(which: String) -> void:
+	_open = which
+	for button: Button in [gear, story_button, peek]:
+		button.visible = which == "main" and (button != peek or Progress.DEVELOPER)
 
 
-## Fills the bigger menu, two cards next to each other, up to this many places.
-func _fill_cards(filled: Array, places: int) -> void:
-	for old in cards.get_children():
-		cards.remove_child(old)
-		old.queue_free()
-	for card: Control in filled:
-		cards.add_child(card)
-	while cards.get_child_count() % 2 == 1 or cards.get_child_count() < 2:
-		cards.add_child(MoveCard.new({}) if cards.get_child_count() < places else Control.new())
-	_list.modulate.a = 0.0
-	create_tween().tween_property(_list, "modulate:a", 1.0, 0.16)
+func _commands() -> Array[RuneButton]:
+	var charge: float = _state["charge"]
+	var full := "Full power" if charge >= 1.0 else ("Weak, %d%% full" % int(charge * 100) if charge >= _state["wish_ready"] else "%d%% full" % int(charge * 100))
+	if _state.get("cursed", false) and charge < 1.0:
+		full = "Cursed, %d%% full" % int(charge * 100)
+	var carried := _carried().size()
+	var buttons: Array[RuneButton] = [
+		_command("Attack", "%s, +%d MP" % [_state["attack"], Battle.ATTACK_MANA], "attack", 0),
+		_command("Spells", "%d known" % _state["spells"].size(), "spells", 1),
+		RuneButton.new({"look": "wish", "title": "Wish", "about": full, "fill": RuneArt.FILLS["wish"], "place": 2, "charge": charge, "notch": _state["wish_ready"], "disabled": charge < _state["wish_ready"]}),
+		_command("Items", "%d of %d" % [carried, Run.MAX_ITEMS], "item", 3),
+		_command("Defend", "Take 50%% less, +%d MP" % Battle.GUARD_MANA, "defend", 4),
+	]
+	buttons[3].disabled = carried == 0
+	for each: Array in [[0, chosen.emit.bind("attack", 0)], [1, show_menu.bind("spells")], [2, wish_box.open], [3, show_menu.bind("items")], [4, chosen.emit.bind("defend", 0)]]:
+		_on_tap(buttons[each[0]], func() -> void:
+			_last_place = each[0]
+			each[1].call())
+	return buttons
 
 
-func _card(ware: Dictionary, cost: String, affordable: bool, action: String, index: int) -> MoveCard:
-	var card := MoveCard.new(ware, cost, affordable)
-	card.pressed.connect(func() -> void:
+func _command(title: String, about: String, what: String, place: int) -> RuneButton:
+	return RuneButton.new({"title": title, "about": about, "place": place, "fill": RuneArt.FILLS[what], "icon": COMMAND_ICONS[what]})
+
+
+## A spell or an item, in the nth place. Its words fit in the middle of the wheel, where
+## there's the least room.
+func _ware(ware: Dictionary, n: int) -> RuneButton:
+	var button := RuneButton.new({"title": Wares.title(ware), "about": FitText.lines(Wares.does(ware), _words_room(RuneRing.PLACES / 2, _is_tall)), "place": n})
+	if ware["kind"] == "spell":
+		var picture: String = Roster.SPELLS[ware["id"]]["icon"]
+		var price: int = _state["spells"][ware["id"]]
+		button.icon = RuneArt.symbol(picture)
+		button.fill = RuneArt.FILLS[picture]
+		button.cost = "%d MP" % price
+		button.disabled = _state["mana"] < price
+	else:
+		button.icon = Wares.icon(ware)
+		button.fill = RuneArt.FILLS["item"]
+	_on_tap(button, chosen.emit.bind(ware["kind"], ware["id"]))
+	return button
+
+
+## Room for one more spell or item.
+func _empty(n: int) -> RuneButton:
+	return RuneButton.new({"look": "empty", "title": "Empty", "place": n, "fill": RuneArt.FILLS["back"], "disabled": true})
+
+
+func _back(place: int, action: Callable) -> RuneButton:
+	var button := RuneButton.new({"look": "back", "title": "Back", "place": place, "fill": RuneArt.FILLS["back"]})
+	_on_tap(button, action)
+	return button
+
+
+func _on_tap(button: RuneButton, action: Callable) -> void:
+	button.pressed.connect(func() -> void:
+		if ring.was_dragged():
+			return
 		Sounds.play("tap")
-		chosen.emit(action, index))
-	return card
+		action.call())
 
+
+## How wide words beside a place can be. What doesn't fit goes on two lines.
+func _words_room(place: int, is_tall: bool) -> float:
+	var from := RuneRing.words_from(_root.get_viewport_rect().size, place, is_tall)
+	return maxf(free_until.call() - from, 90.0)
 
 ## Every single item in the bag, one after another.
 func _carried() -> Array:
@@ -331,40 +390,20 @@ func _carried() -> Array:
 	return all
 
 
+## Folds the menu up while anyone acts.
 func hide_menu() -> void:
 	story_panel.hide()
-	show_menu()
-	for button: Button in menu.get_children():
-		button.disabled = true
-
-
-func _add_button(button: Button, action: Callable, enabled := true) -> void:
-	button.disabled = not enabled
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	button.clip_text = true
-	button.pressed.connect(func() -> void: Sounds.play("tap"))
-	button.pressed.connect(action)
-	menu.add_child(button)
-
-
-func _back_button(action: Callable) -> Button:
-	var button := Button.new()
-	button.text = "Back"
-	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size.x = 44
-	button.pressed.connect(func() -> void:
-		Sounds.play("tap")
-		action.call())
-	return button
-
+	_is_folded = true
+	ring.fold()
+	_change_to("main")
+	_place_message()
+	opened.emit("main")
 
 func _fit() -> void:
 	var margin: Vector2 = ScreenScale.safe_margin()
-	_bottom.offset_left = margin.x + 2
-	_bottom.offset_right = -margin.x - 2
-	_bottom.offset_bottom = -margin.y - 1
-	_bottom.offset_top = -margin.y - 1 - HEIGHT
+	_feet.position = RuneRing.middle(_root.get_viewport_rect().size) + Vector2(-42, 69)
+	_feet.position.x = maxf(_feet.position.x, margin.x + 2)
+	ring.settle()
 	var right: float = -margin.x - 6
 	for button: Button in [gear, peek, story_button]:
 		if button.visible:

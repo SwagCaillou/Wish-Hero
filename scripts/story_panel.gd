@@ -46,7 +46,7 @@ func _fit() -> void:
 	var view := get_viewport_rect().size
 	var margin: Vector2 = ScreenScale.safe_margin()
 	_panel.position = Vector2(roundf((view.x - WIDTH) / 2), 30)
-	_panel.size = Vector2(WIDTH, view.y - margin.y - BattleHud.HEIGHT - 36)
+	_panel.size = Vector2(WIDTH, view.y - margin.y - 38)
 
 
 func _fill() -> void:

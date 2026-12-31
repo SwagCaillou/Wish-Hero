@@ -25,3 +25,5 @@ To run it, open `project.godot` in Godot and press F5.
 - The old mage: LuizMelo (CC0)
 - Sounds: the "800 Game Sound Effects" collection (CC0)
 - Music: "28 High Quality 16-bit RPG Music" by [HydroGene](https://hydrogene.itch.io/high-quality-16-bit-music) (CC0)
+- Opening pictures: made for this game, please don't reuse them
+- Gothic letters: Pirata One (SIL Open Font License, see `assets/ui/pirata_one_license.txt`)

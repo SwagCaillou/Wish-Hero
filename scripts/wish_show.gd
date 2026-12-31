@@ -79,7 +79,7 @@ func build_up(hero: Fighter, foes: Array[Fighter], idea: Dictionary, full: float
 	for foe in foes:
 		create_tween().tween_property(foe, "modulate", Color(0.42, 0.4, 0.58), 0.5)
 	hero.act("wish")
-	_hold_staff_up(hero)
+	hold_staff_up(hero)
 	behind(Effects.play(_stage, "magic-circle", hero.position, 1.0))
 	var light := WishLight.new(tone)
 	light.gather_at = staff
@@ -98,7 +98,7 @@ func build_up(hero: Fighter, foes: Array[Fighter], idea: Dictionary, full: float
 	create_tween().tween_property(halo, "modulate:a", 0.15, 0.08)
 	await _wait(0.13)
 
-	var word := WishWord.new(colors)
+	var word := WishWord.new(colors, rank)
 	word.position = (hero.position + Vector2(8, -102)).max(Vector2(34, 34)).round()
 	_stage.add_child(word)
 	halo.position = word.position
@@ -108,9 +108,13 @@ func build_up(hero: Fighter, foes: Array[Fighter], idea: Dictionary, full: float
 	Sounds.play("heavy", -5.0 if is_full else -11.0)
 	blink(0.26 * size, light.tone)
 	shake(6.5 * size)
+	if rank == 4:
+		_make_legendary(light, word.position, colors[1])
 	await word.slam()
-	await _wait([0.25, 0.45, 0.6, 0.75, 0.95][rank])
+	await _wait([0.25, 0.45, 0.6, 0.75, 1.5][rank])
 
+	create_tween().tween_property(light, "rays", 0.0, 0.2)
+	light.rain = 0.0
 	light.pull = 0.9 * size
 	create_tween().tween_property(halo, "position", staff, 0.26)
 	await word.rush_into(staff, 0.26)
@@ -133,23 +137,27 @@ func build_up(hero: Fighter, foes: Array[Fighter], idea: Dictionary, full: float
 	await _wait(0.22)
 
 
+## What only a legendary wish gets: rays that turn behind the word, one burst after another,
+## and gold raining over the whole field.
+func _make_legendary(light: WishLight, at: Vector2, gold: Color) -> void:
+	light.rays_at = at
+	light.rain = 1.0
+	create_tween().tween_property(light, "rays", 1.0, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	Sounds.play("holy", -4.0, 0.9)
+	Sounds.play("shiny", -3.0, 0.8)
+	for i in 3:
+		create_tween().tween_callback(func() -> void:
+			light.splash(at + [Vector2(-44, -6), Vector2(50, -14), Vector2(0, -8)][i], [58.0, 66.0, 124.0][i], [22, 26, 54][i], Vector2.ZERO, gold)
+			Sounds.play("shiny", -7.0, 1.0 + i * 0.18)
+			blink([0.08, 0.1, 0.24][i], gold)).set_delay([0.26, 0.46, 0.74][i])
+
+
 ## Stops the wizard with the staff raised. Playing on brings it down.
-func _hold_staff_up(hero: Fighter) -> void:
+func hold_staff_up(hero: Fighter) -> void:
 	while hero.sprite.animation == "wish" and hero.sprite.frame < STAFF_UP:
 		await hero.sprite.frame_changed
 	if hero.sprite.animation == "wish":
 		hero.sprite.pause()
-
-## A wish the magic can't make: the light gathers, then slips away.
-func fizzle(hero: Fighter) -> void:
-	Sounds.play("charge", 0.0, 1.1)
-	create_tween().tween_property(_shade, "color:a", 0.55, 0.3)
-	hero.act("wish")
-	await _wait(0.55)
-	hero.act("idle")
-	Sounds.play("fizzle")
-	Effects.play(_stage, "craft-fail-puff", hero.position + Vector2(36, -70))
-	calm()
 
 
 ## Darkens the forest behind everyone, up to 1.
@@ -396,7 +404,8 @@ func _fall(effect: String, spot: Vector2, size: float, tone: Color) -> void:
 	var how: Array = FALLS[effect]
 	var shadow := cast_shadow(spot, 26.0 * size)
 	create_tween().tween_property(shadow, "scale", Vector2.ONE, FALL_TIME).from(Vector2.ONE * 0.3)
-	var thing := Effects.play(_stage, effect, spot + how[1] * size, size)
+	# From above the top of the screen, however low they stand.
+	var thing := Effects.play(_stage, effect, spot + how[1] * maxf(size, (spot.y + 40) / absf(how[1].y)), size)
 	thing.frame = how[0]
 	thing.pause()
 	thing.add_child(Trail.new(_stage, tone, 0.5))

@@ -23,25 +23,24 @@ func _init(which: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	if state == "next" or stop["kind"] == "camp":
+	if state == "next" or stop["kind"] in ["camp", "grove"]:
 		queue_redraw()
 
 
 func _draw() -> void:
 	var middle := size / 2
 	var kind: String = stop["kind"]
-	if kind == "blocked":
-		# Nothing here says what might move it.
-		var tree := MapGround.texture("ancient")
-		draw_texture(tree, (middle + Vector2(-tree.get_width() / 2.0, 11 - tree.get_height())).round())
-		return
 	if kind == "start":
 		return
 	var faded := state in ["past", "lost"]
 	if kind == "camp" and not faded:
 		var warm := MapGround.texture("warm")
 		draw_texture(warm, (middle - warm.get_size() / 2).round(), Color(1, 1, 1, 0.6 + sin(_time * 5.0) * 0.2 + sin(_time * 8.3) * 0.1))
-	if state == "next":
+	if kind == "grove" and not faded:
+		var glow := MapGround.texture("warm")
+		for twice in 2:
+			draw_texture(glow, (middle - glow.get_size() / 2).round(), Color(1.0, 1.0, 0.7, 0.85 + sin(_time * 1.6) * 0.15))
+	if state == "next" and not stop.get("barred", false):
 		var ring := MapGround.texture("ring")
 		var grow := 1.5 if kind in ["mini", "boss"] else 1.0
 		draw_texture_rect(ring, Rect2((middle - ring.get_size() * grow / 2).round(), ring.get_size() * grow), false, Color(1, 1, 1, 0.65 + sin(_time * 4.0) * 0.35))
@@ -51,6 +50,9 @@ func _draw() -> void:
 	elif kind != "clear":
 		var disc := MapGround.texture("stop_%s%s" % [kind, "_dim" if faded else ""])
 		draw_texture(disc, (middle - disc.get_size() / 2).round())
+	if kind == "grove" and not faded:
+		for i in 3:
+			WishArt.sparkle(self, middle + [Vector2(9, -10), Vector2(13, 5), Vector2(-3, -14)][i], 2 + i % 2, sin(_time * 2.2 + i * 2.1))
 	if state == "past":
 		var check := MapGround.texture("check")
 		draw_texture(check, (middle - check.get_size() / 2).round())

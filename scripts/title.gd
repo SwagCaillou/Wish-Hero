@@ -14,6 +14,10 @@ func _ready() -> void:
 	var menu := PauseMenu.new("title")
 	add_child(menu)
 	$Gear.pressed.connect(menu.open)
+	menu.opening_asked.connect(_tell_story_again)
+	var achievements := Achievements.new()
+	add_child(achievements)
+	$Column/Achievements.pressed.connect(achievements.open)
 	# A run saved by an older version can't be continued.
 	var saved := Run.load_run()
 	$Column/Continue.visible = saved
@@ -34,6 +38,30 @@ func _open_map(fresh: bool) -> void:
 	_leaving = true
 	Sounds.play("book")
 	await Curtain.close(self)
+	if fresh and not Progress.seen_opening:
+		await _tell_story()
 	if fresh or not Run.load_run():
 		Run.start()
 	get_tree().change_scene_to_file("res://scenes/map.tscn")
+
+
+## How it all begins. Leaves the screen black, behind the closed curtain.
+func _tell_story() -> void:
+	var opening := Opening.new()
+	add_child(opening)
+	await opening.play()
+	Progress.see_opening()
+	opening.queue_free()
+
+
+## For those who want to see it once more.
+func _tell_story_again() -> void:
+	if _leaving:
+		return
+	_leaving = true
+	var curtain := await Curtain.close(self)
+	await _tell_story()
+	Sounds.music("title")
+	curtain.queue_free()
+	Curtain.open(self)
+	_leaving = false

@@ -77,23 +77,25 @@ static func about(who: Fighter, id: String, count: int) -> Array:
 		"stun":
 			return ["Stunned", "Can't do anything on its next turn."]
 		"web":
-			return ["Tangled", "Your staff hits for half, for %s." % turns]
+			if who.grip > 0:
+				return ["Snared", "Your staff hits 50%% weaker and the vines take %d HP a turn, for %s." % [who.grip, turns]]
+			return ["Tangled", "Your staff hits 50%% weaker, for %s." % turns]
 		"hex":
-			return ["Hexed", "Your spells cost %d MP more, for %s." % [Battle.HEX_COST, turns]]
+			return ["Cursed", "Nothing fills your wish bar, for %s." % turns]
 		"power":
 			return ["Enraged", "Its blows hurt more until the battle ends."]
 		"guard":
-			return ["Defending", "You take half damage until your next turn."]
+			return ["Defending", "You take 50% less damage until your next turn."]
 		"shield":
 			return ["Shield", "Stops the next %d damage%s." % [count, "" if who.is_hero else ", until its next turn"]]
 		"plan_attack":
 			return ["Attack", "It's going to attack."]
 		"plan_slam":
-			return ["Big blow", "It's going to hit very hard. Defend to take half."]
+			return ["Big blow", "It's going to hit very hard. Defend to take 50% less."]
 		"plan_guard":
 			return ["Guard", "It's protecting itself this turn, and won't attack."]
 		"plan_trick":
-			return ["Trick", "It's up to something else, such as poison, a hex or healing."]
+			return ["Trick", "It's up to something else, such as poison, a curse or healing."]
 		"plan_unknown":
 			return ["Unknown", "It's hiding what it will do next."]
 	return [id.capitalize(), ""]

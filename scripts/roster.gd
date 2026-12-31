@@ -23,7 +23,7 @@ const MAX_MANA := 30
 ## How hard the whole game is: every enemy's health and damage below is multiplied by these.
 ## Tougher enemies make longer battles, fiercer ones make shorter runs.
 static var tough := 1.4
-static var fierce := 0.7
+static var fierce := 0.8
 
 const HERO := {
 	"title": "Wizard", "hp": 60, "art": "res://assets/characters/hero", "cell": Vector2(112, 104),
@@ -42,8 +42,8 @@ const MOVES := {
 	"guard": {"plan": "guard", "does": "raises its guard"},
 	"heal": {"plan": "trick", "does": "recovers"},
 	"venom": {"plan": "trick", "damage": 0.6, "status": "poison", "does": "poisons you", "leaves": "You're poisoned."},
-	"web": {"plan": "trick", "damage": 0.4, "status": "web", "does": "tangles you up", "leaves": "Your staff hits for half."},
-	"hex": {"plan": "trick", "status": "hex", "does": "curses your magic"},
+	"web": {"plan": "trick", "damage": 0.4, "status": "web", "does": "tangles you up", "leaves": "Your staff hits 50% weaker."},
+	"hex": {"plan": "trick", "status": "hex", "does": "curses your wishes"},
 	"rally": {"plan": "trick", "does": "stirs up a rage"},
 }
 
@@ -54,7 +54,10 @@ const MOVES := {
 ## crown: how much of the height is over the face. hint: where the symbol for the next move
 ## goes on someone too tall to have it over the head, seen from the feet. Long messages
 ## reach down to about 90 over them on a phone.
-## entrance, eyes, eye_spot, eye_light, roar_frame, name_colors: see BossEntrance.
+## blows: how hard a move is, where it's not as in MOVES. leaves: the same for what it says.
+## grip: how much its vines take every turn.
+## voice: the glow of what it says, where that's not its eye_light. See SpeechBubble.
+## entrance, eyes, eye_spot, eye_light, roar_frame: see BossEntrance.
 const ENEMIES := {
 	"slime": {"title": "Dewdrop", "sound": "slime", "impact": "splat", "hp": 25, "damage": 5, "weak": ["lightning", "ice"], "resist": ["water", "heavy"], "open": {"burn": 0.0, "poison": 0.5, "stun": 1.3}, "moves": {"attack": 5, "guard": 2, "heal": 2},
 		"way": "leap", "does": {"attack": "leaps on you", "guard": "hardens its skin", "heal": "drinks the dew"},
@@ -63,37 +66,37 @@ const ENEMIES := {
 		"way": "butt", "does": {"attack": "rams you with its cap", "venom": "puffs out spores", "guard": "hides under its cap"},
 		"art": FOREST + "mossling", "cell": Vector2(96, 80), "feet": Vector2(48, 71), "height": 46, "anims": ENEMY_ANIMS},
 	"treant": {"title": "Old Bramble", "sound": "creak", "impact": "smash", "hp": 95, "damage": 7, "slam": 16, "tell": "raises its heavy arms!", "weak": ["fire", "sharp"], "resist": ["water", "nature", "earth", "wind"], "open": {"burn": 1.4, "poison": 0.0, "stun": 0.5}, "moves": {"attack": 3, "slam": 3, "web": 2, "heal": 1, "guard": 1},
-		"way": "roots", "does": {"attack": "strikes with its roots", "slam": "splits the ground open", "web": "snares you in vines", "heal": "draws on the earth", "guard": "closes its bark"},
+		"way": "roots", "blows": {"web": 0.85}, "grip": 3, "leaves": {"web": "The vines hold you."}, "does": {"attack": "strikes with its roots", "slam": "splits the ground open", "web": "snares you in vines", "heal": "draws on the earth", "guard": "closes its bark"},
 		"art": FOREST + "treant", "cell": Vector2(212, 168), "feet": Vector2(118, 158), "height": 142, "anims": BOSS_ANIMS, "big": true, "crown": 32, "hint": Vector2(-68, -86),
-		"entrance": "wake", "eyes": Rect2(84, 70, 37, 34), "eye_spot": Vector2(103, 76), "eye_light": "ffa030", "roar_frame": 2, "name_colors": ["2f4e1a", "86a83c", "f4f4b8"],
+		"entrance": "wake", "eyes": Rect2(84, 70, 37, 34), "eye_spot": Vector2(103, 76), "eye_light": "ffa030", "roar_frame": 2,
 		"private": {"art": PRIVATE + "treant", "cell": Vector2(236, 176), "feet": Vector2(118, 164), "eyes": Rect2(90, 64, 24, 18), "eye_spot": Vector2(103, 71)}},
 	"widow": {"title": "The Pale Widow", "sound": "hiss", "impact": "sharp", "hp": 86, "damage": 7, "slam": 16, "tell": "rears up, fangs dripping!", "reach": 104, "weak": ["loud", "ice"], "resist": ["poison", "nature", "shadow"], "open": {"poison": 0.0, "stun": 0.5}, "moves": {"attack": 3, "venom": 3, "slam": 2, "web": 2},
 		"way": "spider", "does": {"attack": "slashes with her claws", "venom": "spits venom", "slam": "drops on you from above", "web": "binds you in silk"},
 		"art": FOREST + "widow", "cell": Vector2(212, 130), "feet": Vector2(112, 118), "height": 84, "anims": {"idle": 7.0, "attack": 13.0, "hit": 13.0, "death": 7.0, "walk": 20.0, "rear": 11.0, "fall": 8.0}, "big": true, "crown": 10, "hint": Vector2(-76, -84),
-		"entrance": "drop", "eyes": Rect2(60, 53, 34, 32), "eye_spot": Vector2(82, 75), "eye_light": "ff3020", "roar_frame": 2, "name_colors": ["4c3a74", "a08ccc", "fbf8ff"]},
+		"entrance": "drop", "eyes": Rect2(60, 53, 34, 32), "eye_spot": Vector2(82, 75), "eye_light": "ff3020", "roar_frame": 2},
 	"warchief": {"title": "The Warchief", "sound": "ogre", "impact": "sharp", "hp": 87, "damage": 7, "slam": 16, "tell": "raises both blades high!", "weak": ["lightning", "shiny"], "resist": ["sharp", "poison"], "open": {"poison": 0.5, "stun": 0.5}, "moves": {"attack": 2, "double": 3, "slam": 2, "rally": 2, "guard": 2},
 		"way": "blades", "does": {"attack": "slashes at you", "double": "cuts left and right", "slam": "leaps with both blades", "rally": "roars for war", "guard": "crosses both blades"},
 		"art": PRIVATE + "warchief", "cell": Vector2(236, 150), "feet": Vector2(100, 138), "height": 100, "anims": {"idle": 8.0, "attack": 15.0, "hit": 13.0, "death": 8.0, "walk": 17.0, "leap": 10.0}, "hint": Vector2(-38, -92),
-		"entrance": "walk", "eyes": Rect2(84, 47, 14, 12), "eye_spot": Vector2(92, 53), "eye_light": "ff3020", "roar_frame": 5, "name_colors": ["7c1018", "d8402c", "ffe0b0"]},
+		"entrance": "walk", "eyes": Rect2(84, 47, 14, 12), "eye_spot": Vector2(92, 53), "eye_light": "ff3020", "roar_frame": 5},
 	"weaver": {"title": "Weaver", "sound": "hiss", "impact": "sharp", "hp": 23, "damage": 5, "weak": ["fire", "heavy"], "resist": ["poison", "shadow"], "open": {"burn": 1.4, "poison": 0.0}, "moves": {"attack": 4, "web": 3, "double": 2},
 		"way": "spider", "does": {"attack": "bites you", "double": "bites twice", "web": "spits sticky silk"},
 		"art": FOREST + "weaver", "cell": Vector2(96, 56), "feet": Vector2(50, 50), "height": 40, "anims": {"idle": 7.0, "attack": 14.0, "hit": 13.0, "death": 7.0, "walk": 26.0, "rear": 13.0}},
-	"goblin": {"title": "Goblin", "sound": "goblin", "impact": "sharp", "hp": 26, "damage": 5, "weak": ["loud", "shiny", "lightning"], "resist": ["poison"], "open": {"poison": 0.6}, "moves": {"attack": 4, "guard": 3, "double": 2},
+	"goblin": {"voice": "f0c828", "title": "Goblin", "sound": "goblin", "impact": "sharp", "hp": 26, "damage": 5, "weak": ["loud", "shiny", "lightning"], "resist": ["poison"], "open": {"poison": 0.6}, "moves": {"attack": 4, "guard": 3, "double": 2},
 		"way": "spear", "does": {"attack": "lunges with its spear", "double": "thrusts twice", "guard": "hides behind its shield"},
 		"art": PRIVATE + "goblin", "cell": GOBLIN_CELL, "feet": GOBLIN_FEET, "height": 57, "anims": {"idle": 6.0, "attack": 8.0, "hit": 10.0, "death": 8.0}},
-	"cutthroat": {"title": "Cutthroat", "sound": "goblin", "impact": "sharp", "hp": 23, "damage": 5, "weak": ["loud", "holy", "ice"], "resist": ["shadow"], "moves": {"attack": 3, "double": 4, "guard": 1},
+	"cutthroat": {"voice": "f0c828", "title": "Cutthroat", "sound": "goblin", "impact": "sharp", "hp": 23, "damage": 5, "weak": ["loud", "holy", "ice"], "resist": ["shadow"], "moves": {"attack": 3, "double": 4, "guard": 1},
 		"way": "daggers", "does": {"attack": "spins with its daggers", "double": "stabs from behind", "guard": "slips into the shadows"},
 		"art": PRIVATE + "cutthroat", "cell": GOBLIN_CELL, "feet": GOBLIN_FEET, "height": 57, "anims": {"idle": 6.0, "attack": 14.0, "hit": 10.0, "death": 8.0}},
-	"poisoner": {"title": "Poisoner", "sound": "goblin", "impact": "sharp", "hp": 25, "damage": 5, "weak": ["fire", "holy", "wind"], "resist": ["poison", "nature"], "open": {"poison": 0.0, "burn": 1.3}, "moves": {"venom": 4, "attack": 2, "guard": 1},
+	"poisoner": {"voice": "f0c828", "title": "Poisoner", "sound": "goblin", "impact": "sharp", "hp": 25, "damage": 5, "weak": ["fire", "holy", "wind"], "resist": ["poison", "nature"], "open": {"poison": 0.0, "burn": 1.3}, "moves": {"venom": 4, "attack": 2, "guard": 1},
 		"way": "vial", "does": {"attack": "cuts with a wet blade", "venom": "throws a vial of poison", "guard": "wraps up in its cloak"},
 		"art": PRIVATE + "poisoner", "cell": GOBLIN_CELL, "feet": GOBLIN_FEET, "height": 57, "anims": {"idle": 6.0, "attack": 14.0, "hit": 10.0, "death": 8.0}},
-	"archer": {"title": "Goblin Archer", "sound": "goblin", "impact": "sharp", "hp": 22, "damage": 5, "slam": 9, "tell": "takes careful aim!", "weak": ["heavy", "loud", "fire"], "resist": ["wind"], "moves": {"attack": 4, "slam": 2, "double": 2},
+	"archer": {"voice": "f0c828", "title": "Goblin Archer", "sound": "goblin", "impact": "sharp", "hp": 22, "damage": 5, "slam": 9, "tell": "takes careful aim!", "weak": ["heavy", "loud", "fire"], "resist": ["wind"], "moves": {"attack": 4, "slam": 2, "double": 2},
 		"way": "bow", "does": {"attack": "shoots an arrow", "double": "shoots two arrows", "slam": "looses a deadly arrow"},
 		"art": PRIVATE + "archer", "cell": GOBLIN_CELL, "feet": GOBLIN_FEET, "height": 57, "anims": {"idle": 6.0, "attack": 12.0, "hit": 10.0, "death": 8.0}},
-	"hexer": {"title": "Hexer", "sound": "arcane", "impact": "shadow", "hp": 27, "damage": 5, "weak": ["holy", "loud"], "resist": ["shadow", "arcane"], "open": {"stun": 0.6}, "moves": {"attack": 3, "hex": 3, "rally": 1},
-		"way": "staff", "does": {"attack": "hurls green fire", "hex": "curses your magic", "rally": "chants a war song"},
+	"hexer": {"voice": "78e428", "title": "Hexer", "sound": "arcane", "impact": "shadow", "hp": 27, "damage": 5, "weak": ["holy", "loud"], "resist": ["shadow", "arcane"], "open": {"stun": 0.6}, "moves": {"attack": 3, "hex": 3, "rally": 1},
+		"way": "staff", "does": {"attack": "hurls green fire", "hex": "curses your wishes", "rally": "chants a war song"},
 		"art": PRIVATE + "hexer", "cell": Vector2(160, 160), "feet": Vector2(80, 116), "height": 67, "anims": {"idle": 5.0, "attack": 8.0, "hit": 8.0, "death": 7.0, "cast": 7.0}},
-	"brute": {"title": "Brute", "sound": "ogre", "impact": "smash", "hp": 55, "damage": 6, "slam": 13, "tell": "winds up a huge swing!", "weak": ["poison", "arcane", "shiny"], "resist": ["sharp", "heavy"], "open": {"poison": 1.4, "stun": 0.6}, "moves": {"attack": 3, "slam": 3, "guard": 2},
+	"brute": {"voice": "ff4a20", "title": "Brute", "sound": "ogre", "impact": "smash", "hp": 55, "damage": 6, "slam": 13, "tell": "winds up a huge swing!", "weak": ["poison", "arcane", "shiny"], "resist": ["sharp", "heavy"], "open": {"poison": 1.4, "stun": 0.6}, "moves": {"attack": 3, "slam": 3, "guard": 2},
 		"way": "club", "does": {"attack": "swings its club", "slam": "brings its club crashing down", "guard": "braces itself"},
 		"art": PRIVATE + "brute", "cell": Vector2(144, 144), "feet": Vector2(72, 114), "height": 74, "anims": {"idle": 5.0, "attack": 8.0, "hit": 8.0, "death": 7.0, "walk": 6.0, "swing": 8.0}},
 	"wolf": {"title": "Wolf", "sound": "growl", "impact": "bite", "hp": 27, "damage": 5, "weak": ["fire", "loud", "shiny"], "resist": ["ice", "wind"], "open": {"burn": 1.4}, "moves": {"attack": 4, "double": 3, "rally": 1},
@@ -127,15 +130,15 @@ const HELPERS := {"treant": ["slime", "mossling"], "widow": ["weaver"], "warchie
 ## poison: turns of poison. shield: protects instead of hurting.
 const SPELLS := [
 	{"title": "Fire Bolt", "icon": "fire", "cost": 5, "damage": 11, "types": ["fire"], "burn": 0.25, "note": "May set it alight.", "sound": "fire_small", "flight": "fireball-flight", "effect": "fireball-impact"},
-	{"title": "Ice Shard", "icon": "frost", "cost": 6, "damage": 9, "types": ["ice"], "note": "Leaves them chilled.", "sound": "ice", "flight": "ice-shard-flight", "effect": "ice-shard-impact"},
+	{"title": "Ice Shard", "icon": "frost", "cost": 6, "damage": 9, "types": ["ice"], "note": "Chills them.", "sound": "ice", "flight": "ice-shard-flight", "effect": "ice-shard-impact"},
 	{"title": "Thunder", "icon": "storm", "cost": 9, "damage": 8, "types": ["lightning"], "all": true, "sound": "lightning", "effect": "lightning-strike"},
 	{"title": "Rune Bolt", "icon": "rune", "cost": 5, "damage": 11, "types": ["arcane"], "sound": "arcane", "flight": "arcane-bolt-flight", "effect": "arcane-burst"},
 	{"title": "Thorns", "icon": "thorns", "cost": 6, "damage": 11, "types": ["sharp", "nature"], "sound": "nature", "effect": "thorn-wall"},
 	{"title": "Venom", "icon": "venom", "cost": 9, "damage": 4, "types": ["poison"], "poison": 2, "all": true, "sound": "poison", "effect": "poison-cloud"},
 	{"title": "Sunray", "icon": "sunray", "cost": 7, "damage": 11, "types": ["holy", "shiny"], "sound": "holy", "effect": "divine-beam"},
 	{"title": "Echo", "icon": "echo", "cost": 8, "damage": 7, "types": ["loud"], "all": true, "sound": "loud", "effect": "sonic-boom"},
-	{"title": "Ward", "icon": "ward", "cost": 7, "shield": 10, "types": [], "sound": "shield", "effect": "aegis-ward"},
-	{"title": "Splash", "icon": "splash", "cost": 5, "damage": 8, "types": ["water"], "note": "Leaves them wet.", "sound": "water", "flight": "water-bolt-flight", "effect": "water-splash"},
+	{"title": "Ward", "icon": "ward", "cost": 8, "shield": 8, "types": [], "sound": "shield", "effect": "aegis-ward"},
+	{"title": "Splash", "icon": "splash", "cost": 5, "damage": 8, "types": ["water"], "note": "Soaks them.", "sound": "water", "flight": "water-bolt-flight", "effect": "water-splash"},
 	{"title": "Gust", "icon": "gust", "cost": 7, "damage": 7, "types": ["wind"], "all": true, "sound": "wind", "effect": "air-burst"},
 	{"title": "Boulder", "icon": "boulder", "cost": 8, "damage": 14, "types": ["heavy", "earth"], "sound": "heavy", "effect": "crater-impact"},
 ]
@@ -167,50 +170,52 @@ const ITEMS := [
 const CHARMS := {
 	"oak": {"title": "Oak Acorn", "say": "Start each battle with a shield of 4.", "shield": 4},
 	"briar": {"title": "Briar Brooch", "say": "Enemies that touch you take 2 damage.", "thorns": 2},
-	"eye": {"title": "Hunter's Eye", "say": "Weaknesses hurt even more.", "weak": 0.2},
+	"eye": {"title": "Hunter's Eye", "say": "Hits on a weakness do 60% more damage instead of 40%.", "weak": 0.2},
 	"quill": {"title": "Raven Quill", "say": "Your first spell each battle is free.", "free_spell": 1},
 	"ember": {"title": "Ember Heart", "say": "Fire spells leave enemies burning.", "burn": 2},
-	"star": {"title": "Fallen Star", "say": "Each battle adds 15% to your wish.", "charge": 0.15},
+	"star": {"title": "Fallen Star", "say": "Each battle fills 15% of your wish bar.", "charge": 0.15},
 	"root": {"title": "Mandrake Root", "say": "Potions heal 8 more.", "potion": 8},
-	"crown": {"title": "Crown Coin", "say": "Battles give 50% more gold.", "gold": 0.5},
+	"crown": {"title": "Crown Coin", "say": "Battles give 25% more gold.", "gold": 0.25},
 	# The strong ones, each with a price.
-	"cracked": {"title": "Cracked Staff", "say": "Your staff hits twice, but spells cost 2 more.", "twice": 1, "spell_cost": 2},
+	"cracked": {"title": "Cracked Staff", "say": "Your staff hits again for 50%, but your wish bar fills 25% slower.", "twice": 0.5, "slow_bar": 0.25},
 	"ruby": {"title": "Blood Ruby", "say": "Wishes hit 30% harder, but each costs you 4 HP.", "wish": 0.3, "wish_hp": 4},
 	"glass": {"title": "Glass Heart", "say": "You deal 25% more damage, but take 25% more too.", "damage": 0.25, "hurt": 0.25},
-	"candle": {"title": "Witch's Candle", "say": "Statuses take hold far more often, but your staff is a third weaker.", "status": 0.6, "staff": -0.33},
-	"hourglass": {"title": "Cursed Hourglass", "say": "Each battle adds 40% to your wish, but costs 4 HP.", "charge": 0.4, "battle_hp": 4},
-	"bark": {"title": "Iron Bark", "say": "Start each battle with a shield of 10, but heal only half as much.", "shield": 10, "heal": -0.5},
+	"candle": {"title": "Witch's Candle", "say": "Statuses take hold 60% more often, but your staff hits 33% weaker.", "status": 0.6, "staff": -0.33},
+	"hourglass": {"title": "Cursed Hourglass", "say": "Each battle fills 40% of your wish bar, but costs 4 HP.", "charge": 0.4, "battle_hp": 4},
+	"bark": {"title": "Iron Bark", "say": "Start each battle with a shield of 10, but heal 50% less.", "shield": 10, "heal": -0.5},
 }
 
 ## Small helpers for a whole run, chosen at the start. None are there at first: each has to be
 ## unlocked for good, and none should ever decide a run. The numbers work like the charms'.
 ## spell: what the wizard starts with instead of Fire Bolt. needs: what unlocks it: a count of
-## different wishes made of some types, of creatures, of any wishes, or of worlds won.
+## different wishes made of some types, of creatures, or of any wishes. (It can also be worlds
+## won: {"wins": 1}. No path needs that now.)
 const PATHS := {
-	"blades": {"title": "Blades", "say": "Sharp and heavy wishes land great hits a quarter more often.", "great": 0.25, "spell": 4, "needs": {"types": ["sharp", "heavy"], "count": 12}, "how": "Make 12 different sharp or heavy wishes"},
+	"blades": {"title": "Blades", "say": "Sharp and heavy wishes land great hits 25% more often.", "great": 0.25, "spell": 4, "needs": {"types": ["sharp", "heavy"], "count": 12}, "how": "Make 12 different sharp or heavy wishes"},
 	"storm": {"title": "the Storm", "say": "Lightning and wind that hit one enemy also reach the others for 15%.", "arc": 0.15, "spell": 2, "needs": {"types": ["lightning", "wind"], "count": 8}, "how": "Make 8 different lightning or wind wishes"},
 	"tide": {"title": "the Tide", "say": "Wet and chilled last a turn longer, and combos hit 10% harder.", "mark": 1, "combo": 0.1, "spell": 1, "needs": {"types": ["water", "ice"], "count": 8}, "how": "Make 8 different water or ice wishes"},
 	"pack": {"title": "the Pack", "say": "Creatures you wish for strike a second time, for 15%.", "again": 0.15, "needs": {"creatures": true, "count": 10}, "how": "Wish for 10 different creatures"},
 	"embers": {"title": "Embers", "say": "Burning hurts 1 more each turn.", "burn_more": 1, "needs": {"types": ["fire"], "count": 12}, "how": "Make 12 different fire wishes"},
 	"venom": {"title": "Venom", "say": "Poison lasts a turn longer.", "poison_turns": 1, "spell": 5, "needs": {"types": ["poison"], "count": 8}, "how": "Make 8 different poison wishes"},
 	"shadows": {"title": "Shadows", "say": "Shadow wishes hit 10% harder.", "shadow": 0.1, "spell": 3, "needs": {"types": ["shadow"], "count": 12}, "how": "Make 12 different shadow wishes"},
-	"light": {"title": "Light", "say": "Healing works 10% better, and holy wishes heal you for 2.", "heal": 0.1, "holy_heal": 2, "spell": 6, "needs": {"wins": 1}, "how": "Save The Old Forest"},
+	"light": {"title": "Light", "say": "Healing works 10% better, and holy wishes heal you for 2.", "heal": 0.1, "holy_heal": 2, "spell": 6, "needs": {"types": ["holy"], "count": 10}, "how": "Make 10 different holy wishes"},
 	"dreamer": {"title": "the Dreamer", "say": "Weak wishes hit 15% harder.", "weak_wish": 0.15, "needs": {"count": 60}, "how": "Discover 60 wishes"},
 }
 ## Things done once and remembered for good. Each gives every later run a small gift.
-## mana: more of it, at most. secret: not to be listed before it's done.
+## how: what it took. mana: more of it, at most. secret: until it's done, the list of
+## achievements only shows that there is one.
 const DEEDS := {
-	"leeroy": {"title": "Charge First, Think Later", "say": "+1 to your maximum MP, for good.", "mana": 1, "secret": true},
+	"leeroy": {"title": "Charge First, Think Later", "how": "Wish for the knight who never waits.", "say": "+1 to your maximum MP, for good.", "mana": 1, "secret": true},
 }
 
 ## Least and most gold from each kind of battle.
 const GOLD := {"easy": [11, 14], "early": [13, 17], "late": [16, 21], "elite": [30, 36], "mini": [40, 46]}
 ## What you can choose from after a win, and how often each turns up.
-const REWARDS := {"spell": 5, "item": 4, "gold": 3, "heal": 3}
+const REWARDS := {"spell": 5, "item": 4, "gold": 3, "heal": 1}
 ## Charms are rare: this is the chance that one is among the choices.
 const CHARM_CHANCE := {"battle": 0.0, "elite": 0.5, "mini": 1.0, "shop": 0.5}
 const PURSE := {"battle": 16, "elite": 35, "mini": 35}
-const HERBS := 15
+const HERBS := 10
 const SPELL_PRICE := 40
 const CHARM_PRICE := 90
 const STARDUST := 0.5

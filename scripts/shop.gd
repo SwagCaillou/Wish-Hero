@@ -20,7 +20,7 @@ func refusal(index: int) -> String:
 	if ware.get("sold", false):
 		return "That one is already yours."
 	if ware["kind"] == "wish" and Run.charge >= 1.0:
-		return "Your wish is already full."
+		return "Your wish bar is already full."
 	if Run.gold < ware["price"]:
 		return "You can't afford that."
 	return ""

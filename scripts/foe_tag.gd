@@ -8,6 +8,8 @@ const WIDTH := 82.0
 var foe: Fighter
 ## Someone tall to the right of them, with a symbol beside the head that shouldn't be covered.
 var beside: Fighter
+## Answers how far down the messages and buttons reach, where there are any.
+var roof := func(_left: float, _right: float) -> float: return 1.0
 
 
 func _init(who: Fighter, known: String) -> void:
@@ -37,7 +39,8 @@ func _process(_delta: float) -> void:
 	var right := view.x - edge
 	if is_instance_valid(beside) and beside.alive():
 		right = minf(right, (beside.get_global_transform_with_canvas() * beside.hint_spot()).x - 3)
-	position = Vector2(clampf(head.x - size.x / 2, edge, right - size.x), maxf(head.y - size.y, 3)).round()
+	var x := clampf(head.x - size.x / 2, edge, right - size.x)
+	position = Vector2(x, maxf(head.y - size.y, roof.call(x, x + size.x) + 2)).round()
 	queue_redraw()
 
 

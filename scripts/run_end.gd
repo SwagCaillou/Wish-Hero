@@ -243,7 +243,7 @@ class Road extends Control:
 				draw_rect(Rect2(middle - Vector2(1, 1), Vector2(3, 3)), Color("6a5a88"))
 				continue
 			var kind: String = _walked[i]
-			var icon := MapGround.texture("icon_" + str({"mini": "elite", "boss": "elite", "clear": "loot", "blocked": "event"}.get(kind, kind)))
+			var icon := MapGround.texture("icon_" + str({"mini": "elite", "boss": "elite", "clear": "loot"}.get(kind, kind)))
 			var fell_here := i == _walked.size() - 1 and Run.ending == "lost"
 			draw_circle(middle, 9.0, Color("7a2430") if fell_here else Color("2a1c3e"))
 			draw_texture(icon, (middle - icon.get_size() / 2).round())

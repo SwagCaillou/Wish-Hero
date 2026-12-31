@@ -7,12 +7,10 @@ extends LineEdit
 signal ghost_tapped
 
 const COLORS := {
-	# Describing words, then wishes from common to legendary.
+	# Describing words, then wishes. All wishes look alike, or players would keep typing until
+	# the color of a rare one turned up.
 	"known": Color("8fe0b0"),
-	"rank1": Color("c4cad6"),
-	"rank2": Color("5cb4ff"),
-	"rank3": Color("c98aff"),
-	"rank4": Color("ffcf48"),
+	"wish": Color("7cc4ff"),
 	"used": Color("8a84a0"),
 	"not_here": Color("ff8a7a"),
 }

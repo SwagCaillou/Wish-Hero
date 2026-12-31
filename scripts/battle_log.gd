@@ -18,7 +18,6 @@ var _lines: Array[String] = []
 var _names := {}
 var _turns := 0
 ## The last wish wasn't understood, which doesn't use up the turn.
-var _same_turn := false
 var _began := 0
 var _turn_began := 0
 var _hp := 0
@@ -51,8 +50,7 @@ func start(battle: Battle) -> void:
 func turn(battle: Battle) -> void:
 	if not on:
 		return
-	_turns += int(not _same_turn)
-	_same_turn = false
+	_turns += 1
 	var foes := battle.enemies.filter(func(foe: Fighter) -> bool: return foe.alive()).map(func(foe: Fighter) -> String:
 		var hint: String = "?" if foe.plan_hidden else str(Roster.MOVES[foe.plan]["plan"])
 		return "%s %d/%d%s %s" % [_names[foe], foe.hp, foe.max_hp, _marks(foe), "can't move" if foe.stunned else "hints %s, plans %s" % [hint, foe.plan]])
@@ -85,7 +83,6 @@ func wish(text: String, idea: Dictionary, full: float) -> void:
 func misunderstood(text: String) -> void:
 	if on:
 		_lines.append("  You after %s: Wish \"%s\", which the book doesn't know" % [_seconds(_turn_began), text])
-		_same_turn = true
 
 
 func enemy(foe: Fighter, what: String) -> void:

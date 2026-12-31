@@ -15,14 +15,18 @@ const EVENTS := "res://data/events.json"
 const CAMP_HEAL := 26
 const CAMP_MANA := 20
 const LEGEND := [["battle", "Battle"], ["elite", "Elite"], ["event", "Event"], ["camp", "Rest"], ["shop", "Shop"], ["loot", "Loot"]]
-## What clearing a tree in each way leads to: the new kind of stop, and the words.
+## The tree that bars the hidden grove, for each way a wish can deal with it. Some leave a
+## little something: gold, health, or a potion.
 const CLEARED := {
-	"burn": ["loot", "The tree burns to embers. Something glints in the ashes."],
-	"chop": ["camp", "The tree comes crashing down. Plenty of firewood."],
-	"break": ["clear", "The old tree cracks, groans, and falls aside."],
-	"wake": ["clear", "The tree opens its eyes and steps aside. It leaves you a gift."],
-	"fly": ["clear", "You drift over the branches, light as a leaf."],
+	"burn": {"say": "The tree burns to embers. Something glints in the ashes: +12 gold.", "gold": 12},
+	"chop": {"say": "The tree comes crashing down. You warm yourself at its wood: +10 HP.", "hp": 10},
+	"break": {"say": "The old tree cracks, groans, and falls aside."},
+	"wake": {"say": "The tree opens its eyes and steps aside. It leaves you a gift.", "gift": true},
+	"fly": {"say": "You drift over the branches, light as a leaf."},
 }
+## What the spring in a grove does.
+const SPRING_MAX := 8
+const SPRING_HEAL := 20
 
 ## Only for looking ahead, from the end of a battle. Back emits this.
 signal looked
@@ -49,6 +53,8 @@ var _dragged := 0.0
 var _tour: Tween
 var _ground := MapGround.new()
 var _stops: Array[MapStop] = []
+## The trees still standing in front of groves, by the grove's id.
+var _trees := {}
 var _flies := Control.new()
 var _marker := Sprite2D.new()
 var _message := PanelContainer.new()
@@ -86,6 +92,9 @@ func _ready() -> void:
 		button.pressed.connect(_on_stop_pressed.bind(button))
 		_stops.append(button)
 		_board.add_child(button)
+	for stop: Dictionary in Run.stops:
+		if stop.get("barred", false):
+			_grow_tree(stop["id"])
 	_flies.mouse_filter = MOUSE_FILTER_IGNORE
 	_flies.draw.connect(func() -> void: _ground.fireflies(_flies))
 	_marker.texture = MapGround.texture("hero")
@@ -105,6 +114,7 @@ func _ready() -> void:
 		part.z_index = 2
 		add_child(part)
 	wish_box.wished.connect(wish)
+	wish_box.misunderstood.connect(func(text: String) -> void: _log.note("- Unknown wish on the map: %s" % text))
 	get_window().size_changed.connect(_layout)
 	_layout()
 	_scroll_to(_marker.position.x - _view.x * 0.4)
@@ -186,15 +196,17 @@ func _choose_path() -> void:
 	busy = false
 
 
-## Tells how to open the locked path that's closest.
+## Tells how many paths the player has opened, and how to open the closest of the others.
 func _path_hint() -> String:
 	var locked := Roster.PATHS.keys().filter(func(id: String) -> bool: return id not in Progress.open_paths())
 	if locked.is_empty():
-		return "A small help for the whole run."
+		return "You've unlocked them all. Each helps you a little."
 	var far := func(id: String) -> float: return Progress.path_progress(id)[0] / float(Progress.path_progress(id)[1])
 	locked.sort_custom(func(a: String, b: String) -> bool: return far.call(a) > far.call(b))
-	var next := Progress.path_progress(locked[0])
-	return "A small help for the whole run. %d more can be unlocked. %s: %d of %d." % [locked.size(), Roster.PATHS[locked[0]]["how"], next[0], next[1]]
+	var next: Dictionary = Roster.PATHS[locked[0]]
+	var all := Roster.PATHS.size()
+	var how: String = next["how"]
+	return "You've unlocked %d of %d. Each helps you a little.\nNext: %s. You have %d." % [all - locked.size(), all, how[0].to_lower() + how.substr(1), Progress.path_progress(locked[0])[0]]
 
 
 func _process(delta: float) -> void:
@@ -243,7 +255,7 @@ func _input(event: InputEvent) -> void:
 
 ## Which stops the player can walk to right now.
 func choices() -> Array:
-	return Run.here()["next"].filter(func(id: int) -> bool: return Run.stops[id]["kind"] != "blocked")
+	return Run.ways()
 
 
 func refresh() -> void:
@@ -262,7 +274,9 @@ func refresh() -> void:
 			button.state = "next"
 		else:
 			button.state = "ahead" if reachable.has(id) else "lost"
-	_hp.show_value(Run.hp, Roster.HERO["hp"])
+	for id: int in _trees:
+		_trees[id].modulate = Color(0.5, 0.56, 0.62) if _stops[id].state == "lost" else Color.WHITE
+	_hp.show_value(Run.hp, Run.max_hp())
 	_mana.show_value(Run.mana, Run.max_mana())
 	_gold.text = str(Run.gold)
 	_charms.refresh()
@@ -274,12 +288,31 @@ func refresh() -> void:
 func _on_stop_pressed(button: MapStop) -> void:
 	if busy or button.state != "next" or _dragged > 6.0:
 		return
-	if button.stop["kind"] == "blocked":
-		Sounds.play("creak")
-		say("An ancient tree fills the path.")
-		_shudder(button)
+	if button.stop.get("barred", false):
+		_touch_tree(button.stop["id"])
 		return
 	await travel(button.stop["id"])
+
+
+func _grow_tree(id: int) -> void:
+	var tree := TextureButton.new()
+	tree.texture_normal = MapGround.texture("ancient")
+	# Only the tree itself can be touched, not what shows beside its trunk.
+	tree.texture_click_mask = BitMap.new()
+	tree.texture_click_mask.create_from_image_alpha(tree.texture_normal.get_image())
+	tree.focus_mode = FOCUS_NONE
+	tree.pressed.connect(_touch_tree.bind(id))
+	_trees[id] = tree
+	_board.add_child(tree)
+
+
+## It stirs. Nothing here says what might move it.
+func _touch_tree(id: int) -> void:
+	if busy or _dragged > 6.0:
+		return
+	Sounds.play("creak")
+	say("An ancient tree bars the path.")
+	_shudder(_trees[id])
 
 
 func travel(id: int) -> void:
@@ -335,6 +368,8 @@ func _arrive(stop: Dictionary) -> void:
 			if await scene.ask("A lantern sways above a cart of strange wares. \"Come closer, wizard. Looking is free.\"", ["See the wares", "Walk on"]) == 0:
 				await _visit_shop()
 			await _go_on()
+		"grove":
+			await _visit_grove(stop)
 
 
 ## Comes to a place that has a scene of its own.
@@ -357,6 +392,61 @@ func _go_on() -> void:
 	refresh()
 	curtain.queue_free()
 	Curtain.open(self, 0.35)
+
+
+## What's behind the tree. The map decided long ago what it is, and closing the game changes
+## nothing about it.
+func _visit_grove(stop: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Run.map_seed + int(stop["id"]) * 101
+	var prize: String = stop["prize"]
+	var charms := Wares.choices("charm")
+	var spells := Run.spells.filter(func(i: int) -> bool: return i not in Run.sharpened)
+	var wishes := _best_wishes()
+	if (prize == "charm" and charms.size() < 3) or (prize == "rune" and spells.is_empty()) or (prize == "altar" and wishes.is_empty()):
+		prize = "spring"  # Nobody comes here for nothing.
+	await _enter("grove_" + prize, "The hidden grove")
+	Sounds.play("discover")
+	var told := ""
+	match prize:
+		"charm":
+			await scene.ask("The old tree kept a chest among its roots. One thing in it may leave with you.", ["Open it"])
+			scene.react({"opened": true})
+			await _wait(1.4)
+			var three := range(3).map(func(_i: int) -> Dictionary: return {"kind": "charm", "id": charms.pop_at(rng.randi() % charms.size())})
+			var picked: int = await choice_box.ask("The hidden grove", "Choose one charm. It stays with you for the whole run.", ["Take nothing"], three)
+			told = Wares.give(three[picked]) if picked < three.size() else "You close the lid again."
+		"spring":
+			await scene.ask("Water rises here that has never seen the sun. It smells of summer.", ["Drink"])
+			Run.extra_hp += SPRING_MAX
+			Run.hp += SPRING_MAX
+			told = "Its strength stays with you.\n+%d maximum HP,  +%d HP" % [SPRING_MAX, SPRING_MAX + Run.heal(SPRING_HEAL)]
+			Sounds.play("heal")
+			scene.react({"hp": 1})
+		"altar":
+			var picked: int = await scene.ask("This altar remembers every wish ever made. One of yours can be made again.", wishes.map(func(id: String) -> String: return id.capitalize()))
+			Run.used_wishes.erase(wishes[picked])
+			Run.charge = 1.0
+			told = "\"%s\" is yours to wish for once more.\nWish bar: full" % wishes[picked].capitalize()
+			scene.react({"charge": 1.0})
+		"rune":
+			var picked: int = await scene.ask("Runes burn on a standing stone. They sharpen one of your spells for the rest of the run.", spells.map(func(i: int) -> String: return Roster.SPELLS[i]["title"]))
+			Run.sharpened.append(spells[picked])
+			told = "%s grows stronger.\n%s" % [Roster.SPELLS[spells[picked]]["title"], Wares.does({"kind": "spell", "id": spells[picked]})]
+			Sounds.play("arcane")
+			scene.react({"mana": 1})
+	refresh()
+	await scene.ask(told, ["Continue"])
+	await _go_on()
+
+
+## The three strongest wishes the player has already made this run.
+func _best_wishes() -> Array:
+	# One of them is a secret, and the game never says its name.
+	var best := Run.used_wishes.filter(func(id: String) -> bool: return _book.wishes.has(id) and not _book.wishes[id].has("deed"))
+	var worth := func(id: String) -> float: return float(_book.wishes[id]["rank"]) * 1000.0 + float(_book.wishes[id]["hits"][1])
+	best.sort_custom(func(a: String, b: String) -> bool: return worth.call(a) > worth.call(b))
+	return best.slice(0, 3)
 
 
 func _visit_shop() -> void:
@@ -434,12 +524,6 @@ func wish(text: String) -> void:
 	var idea := _book.read(text, Run.used_wishes, Run.described)
 	_log.note("- Wishes on the map: %s" % text)
 	if not idea["ok"]:
-		if idea["reason"] == "unknown":
-			Progress.note_unknown(text)
-			Run.charge -= Battle.FIZZLE_COST
-			Sounds.play("fizzle")
-			say("The magic slips through your fingers.")
-			refresh()
 		return
 	var tree := _tree_ahead()
 	var answer := RunMap.clear_way(idea) if tree >= 0 and idea["kind"] != "backfire" else ""
@@ -477,41 +561,69 @@ func wish(text: String) -> void:
 	Run.save_run()
 	refresh()
 	busy = false
+	if answer == "fly":
+		await _wait(1.0)
+		await travel(tree)
 
 
 func _tree_ahead() -> int:
 	for id: int in Run.here()["next"]:
-		if Run.stops[id]["kind"] == "blocked":
+		if Run.stops[id].get("barred", false):
 			return id
 	return -1
 
 
 func _clear_tree(id: int, answer: String, idea: Dictionary) -> void:
-	var button := _stops[id]
-	var foot := button.position + button.size / 2 + Vector2(0, 11)
+	var tree: TextureButton = _trees[id]
+	var foot := tree.position + Vector2(tree.size.x / 2, tree.size.y - 4)
 	Sounds.play(idea["types"][0] if not idea["types"].is_empty() else "arcane")
 	for effect: String in [idea["effect"], idea["impact"]]:
 		if effect != "":
 			Effects.play(_board, effect, foot if Effects.stands(effect) else foot - Vector2(0, 24), 0.8, 1.0)
 	await _wait(0.6)
-	Run.stops[id]["kind"] = CLEARED[answer][0]
-	button.stop["kind"] = CLEARED[answer][0]
-	Effects.play(_board, "death-poof" if answer != "wake" else "leaf-storm", foot - Vector2(0, 20))
-	say(CLEARED[answer][1])
-	if answer == "wake":
-		Run.heal(18)
-		await _receive({"kind": "item", "id": 0})
+	Run.stops[id]["barred"] = false
+	# Whoever flies over it leaves it standing.
+	if answer != "fly":
+		_trees.erase(id)
+		_take_away(tree, answer, foot)
+		await _wait(1.0)
+	say(CLEARED[answer]["say"])
+	Run.gold += CLEARED[answer].get("gold", 0)
+	Run.heal(CLEARED[answer].get("hp", 0))
 	refresh()
-	if answer == "fly":
-		await _walk(Run.at, id)
-		Run.walk_to(id)
+	if CLEARED[answer].get("gift", false):
+		await _receive({"kind": "item", "id": 0})
+		refresh()
 
 
-func _shudder(button: MapStop) -> void:
-	var rest := button.position
+## The tree burns, falls away from the wizard, breaks down, or steps off the path.
+func _take_away(tree: TextureButton, answer: String, foot: Vector2) -> void:
+	tree.disabled = true
+	tree.pivot_offset = Vector2(tree.size.x / 2, tree.size.y - 4)
+	var going := create_tween()
+	match answer:
+		"burn":
+			Effects.play(_board, "rising-embers", foot - Vector2(0, 24))
+			going.tween_property(tree, "modulate", Color(0.12, 0.05, 0.04), 0.5)
+		"chop":
+			Sounds.play("creak")
+			going.tween_property(tree, "rotation_degrees", 86.0, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			going.tween_callback(Sounds.play.bind("heavy"))
+		"wake":
+			Effects.play(_board, "leaf-storm", foot - Vector2(0, 20))
+			going.tween_property(tree, "position", tree.position + Vector2(0, -24), 1.0).set_trans(Tween.TRANS_SINE)
+		_:
+			Effects.play(_board, "death-poof", foot - Vector2(0, 20))
+			going.tween_property(tree, "scale:y", 0.2, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	if answer != "wake":
+		going.tween_property(tree, "modulate:a", 0.0, 0.5)
+		going.tween_callback(tree.queue_free)
+
+
+func _shudder(tree: TextureButton) -> void:
 	var tween := create_tween()
 	for x in [2, -2, 1, 0]:
-		tween.tween_property(button, "position", rest + Vector2(x, 0), 0.05)
+		tween.tween_property(tree, "position", _tree_spot(tree) + Vector2(x, 0), 0.05)
 
 
 ## The wizard's piece hops along the path, and the dots it passes turn gold.
@@ -609,7 +721,21 @@ func _spot(stop: Dictionary) -> Vector2:
 	if stop["kind"] not in ["start", "mini"]:
 		x += sin(stop["id"] * 12.9) * 3
 		y += sin(stop["id"] * 7.7 + 1.0) * 5
+	if stop["kind"] == "grove":
+		x += 9  # Behind the tree.
 	return Vector2(x, y).round()
+
+
+## Where the top left of a tree goes: its foot is on the path to the grove. In runs from
+## before the groves there can be several, and it's right in front.
+func _tree_spot(tree: TextureButton) -> Vector2:
+	var id: int = _trees.find_key(tree)
+	var from := RunMap.came_from(Run.stops, id)
+	var foot := _spot(Run.stops[id]) + Vector2(-16, 12)
+	if from.size() == 1:
+		var path: PackedVector2Array = _curves[Vector2i(from[0]["id"], id)]
+		foot = path[int(path.size() * 0.4)] + Vector2(0, 5)
+	return (foot - Vector2(tree.texture_normal.get_width() / 2.0, tree.texture_normal.get_height() - 4)).round()
 
 
 func _curve(from: Dictionary, to: Dictionary) -> PackedVector2Array:
@@ -649,7 +775,16 @@ func _layout() -> void:
 			var step := Run.walked.find(button.stop["id"])
 			trails.append([points, step >= 0 and step + 1 < Run.walked.size() and Run.walked[step + 1] == id])
 	orb.position = Vector2(_view.x - margin.x - 64, floor_y - 40).round()
-	_ground.paint(Vector2(_wide, _view.y), floor_y, trails, spots, boss, river_x, [Rect2(0, 0, 148 + margin.x, 24), Rect2(orb.position + Vector2(_wide - _view.x, 0), orb.size), Rect2(boss - Vector2(42, 24), Vector2(84, 70))], Run.stops.size() * 31 + int(Run.stops[1]["lane"]) * 7 + 5)
+	# No forest right around the ancient trees, so they stand out.
+	var clearings: Array = []
+	for tree: TextureButton in _trees.values():
+		tree.position = _tree_spot(tree)
+		var area := Rect2(tree.position, tree.texture_normal.get_size())
+		clearings.append(area.grow(-2))
+		# In runs from before the groves it can stand over another stop. Then it's behind them.
+		if _stops.any(func(button: MapStop) -> bool: return button.stop["kind"] != "grove" and area.has_point(button.position + button.size / 2)):
+			_board.move_child(tree, _stops[0].get_index())
+	_ground.paint(Vector2(_wide, _view.y), floor_y, trails, spots, boss, river_x, [Rect2(0, 0, 148 + margin.x, 24), Rect2(orb.position + Vector2(_wide - _view.x, 0), orb.size), Rect2(boss - Vector2(42, 24), Vector2(84, 70))] + clearings, Run.stops.size() * 31 + int(Run.stops[1]["lane"]) * 7 + 5)
 	_flies.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_strip.offset_top = -STRIP - margin.y
 	_strip.offset_bottom = -margin.y

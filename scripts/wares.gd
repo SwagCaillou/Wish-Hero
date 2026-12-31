@@ -15,7 +15,7 @@ static func rewards(fight_kind: String) -> Array:
 		spells.shuffle()
 		return spells.slice(0, 3).map(func(id: int) -> Dictionary: return {"kind": "spell", "id": id})
 	var odds := Roster.REWARDS.duplicate()
-	if Run.hp >= Roster.HERO["hp"]:
+	if Run.hp >= Run.max_hp():
 		odds.erase("heal")
 	var found := []
 	if randf() < Roster.CHARM_CHANCE[fight_kind] and not choices("charm").is_empty():
@@ -75,7 +75,7 @@ static func give(ware: Dictionary, left_behind := {}) -> String:
 			return "The herbs ease the pain: +%d HP." % Run.heal(ware["amount"])
 		"wish":
 			Run.charge = minf(Run.charge + ware["amount"], 1.0)
-			return "The dust swirls into your book. Your wish grows."
+			return "The dust swirls into your book. Your wish bar fills."
 		"item":
 			if not left_behind.is_empty():
 				Run.items[left_behind["id"]] -= 1
@@ -86,6 +86,7 @@ static func give(ware: Dictionary, left_behind := {}) -> String:
 				Run.spells.append(ware["id"])
 				return "You learned %s!" % title(ware)
 			Run.spells[Run.spells.find(left_behind["id"])] = ware["id"]
+			Run.sharpened.erase(left_behind["id"])
 			return "You learned %s, and let go of %s." % [title(ware), title(left_behind)]
 		"charm":
 			Run.charms.append(ware["id"])
@@ -118,7 +119,7 @@ static func say(ware: Dictionary) -> String:
 		"heal":
 			return "Heal %d HP now." % ware["amount"]
 		"wish":
-			return "Adds %d%% to your wish." % roundi(ware["amount"] * 100)
+			return "Fills 50% of your wish bar." if ware["amount"] == 0.5 else "Fills %d%% of your wish bar." % roundi(ware["amount"] * 100)
 		"item":
 			return Roster.ITEMS[ware["id"]]["say"]
 		"charm":
@@ -133,11 +134,13 @@ static func does(ware: Dictionary) -> String:
 	if ware["kind"] != "spell":
 		return say(ware)
 	var spell: Dictionary = Roster.SPELLS[ware["id"]]
+	var force := Run.force(ware["id"])
 	if spell.has("shield"):
-		return "Shields you from %d damage." % spell["shield"]
+		return "Shields you from %d damage." % roundi(spell["shield"] * force)
+	var damage := roundi(spell["damage"] * force)
 	if spell.has("poison"):
-		return "%d damage to everyone, then poison." % spell["damage"]
-	return "%d %s damage%s." % [spell["damage"], " and ".join(spell["types"]), " to everyone" if spell.get("all", false) else ""] + (" " + spell["note"] if spell.has("note") else "")
+		return "%d damage to all, then poison." % damage
+	return "%d %s damage%s." % [damage, " and ".join(spell["types"]), " to everyone" if spell.get("all", false) else ""] + (" " + spell["note"] if spell.has("note") else "")
 
 
 static func icon(ware: Dictionary) -> Texture2D:

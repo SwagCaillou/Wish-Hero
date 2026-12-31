@@ -16,6 +16,9 @@ var combos: Array = []
 var deeds: Array = []
 ## How many worlds have been saved.
 var wins := 0
+## How it went with each boss, by id: how often the wizard won and lost, and "last", which of
+## the two it was last time. Bosses remember it, see voices.gd.
+var bosses := {}
 ## Wishes the book didn't understand. Kept on this device so new words can be
 ## added to data/wishes.json later.
 var unknown: Array = []
@@ -25,6 +28,8 @@ var sound_volume := 1.0
 var shake_on := true
 ## Tips already shown, by id. Each is shown once.
 var tips: Array = []
+## Whether they've seen how the story begins.
+var seen_opening := false
 ## The developer's button: battles show every weakness, without counting it as found.
 var show_weaknesses := false
 ## Tests turn this off so they never touch the player's real save.
@@ -42,6 +47,7 @@ func _ready() -> void:
 		combos = data.get("combos", [])
 		deeds = data.get("deeds", [])
 		wins = int(data.get("wins", 0))
+		bosses = data.get("bosses", {})
 		unknown = data.get("unknown", [])
 		# Older versions could only turn everything off.
 		var before := 1.0 if data.get("sound_on", true) else 0.0
@@ -49,6 +55,7 @@ func _ready() -> void:
 		sound_volume = data.get("sound_volume", before)
 		shake_on = data.get("shake_on", true)
 		tips = data.get("tips", [])
+		seen_opening = data.get("seen_opening", false)
 		show_weaknesses = DEVELOPER and data.get("show_weaknesses", false)
 
 
@@ -93,6 +100,14 @@ func gift(what: String) -> int:
 	for id: String in deeds:
 		total += int(Roster.DEEDS.get(id, {}).get(what, 0))
 	return total
+
+
+## Called when a battle with a boss is over.
+func meet_boss(id: String, won: bool) -> void:
+	var past: Dictionary = bosses.get_or_add(id, {"won": 0, "lost": 0, "last": ""})
+	past["last"] = "won" if won else "lost"
+	past[past["last"]] = int(past[past["last"]]) + 1
+	_save()
 
 
 func count_win() -> void:
@@ -157,6 +172,11 @@ func first_time(tip: String) -> bool:
 	return true
 
 
+func see_opening() -> void:
+	seen_opening = true
+	_save()
+
+
 func set_show_weaknesses(on: bool) -> void:
 	show_weaknesses = on
 	_save()
@@ -173,4 +193,4 @@ func _save() -> void:
 		return
 	var file := FileAccess.open(PATH, FileAccess.WRITE)
 	if file:
-		file.store_string(JSON.stringify({"wishes": wishes, "weaknesses": weaknesses, "immunities": immunities, "combos": combos, "deeds": deeds, "wins": wins, "unknown": unknown, "music_volume": music_volume, "sound_volume": sound_volume, "shake_on": shake_on, "tips": tips, "show_weaknesses": show_weaknesses}))
+		file.store_string(JSON.stringify({"wishes": wishes, "weaknesses": weaknesses, "immunities": immunities, "combos": combos, "deeds": deeds, "wins": wins, "bosses": bosses, "unknown": unknown, "music_volume": music_volume, "sound_volume": sound_volume, "shake_on": shake_on, "tips": tips, "seen_opening": seen_opening, "show_weaknesses": show_weaknesses}))

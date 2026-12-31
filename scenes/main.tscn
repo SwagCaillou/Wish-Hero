@@ -61,6 +61,13 @@ size_flags_horizontal = 4
 theme_type_variation = &"GoldButton"
 text = "Play"
 
+[node name="Achievements" type="Button" parent="Column"]
+custom_minimum_size = Vector2(120, 24)
+layout_mode = 2
+size_flags_horizontal = 4
+focus_mode = 0
+text = "Achievements"
+
 [node name="Gear" type="Button" parent="."]
 layout_mode = 1
 anchors_preset = 1

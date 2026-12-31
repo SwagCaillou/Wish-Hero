@@ -6,13 +6,15 @@ extends Node
 
 ## Raise this whenever what's saved changes. Saves older than OLDEST are ignored; the ones in
 ## between are filled in, see load_run.
-const VERSION := 8
+const VERSION := 10
 const OLDEST := 7
 const MAX_MANA := Roster.MAX_MANA
 ## How many single-use items fit in the bag, whatever they are.
 const MAX_ITEMS := 3
 const MAX_SPELLS := 4
 const MAX_CHARMS := 5
+## How much harder a spell hits once the runes have sharpened it.
+const SHARPENED := 1.5
 
 ## Tests use another file, so they never touch a real run.
 var path := "user://run.save"
@@ -25,6 +27,10 @@ var gold := 0
 var items: Array[int] = []
 ## Known spells, as places in Roster.SPELLS.
 var spells: Array[int] = []
+## The ones among them that were made stronger, and maximum health on top of the usual. Both
+## come from hidden groves, see MapScreen.
+var sharpened: Array[int] = []
+var extra_hp := 0
 ## Charms found this run, by id.
 var charms: Array[String] = []
 ## The wish path for this run, from Roster.PATHS, or empty. path_asked: the player has had
@@ -44,6 +50,8 @@ var map_seed := 0
 var at := 0
 var walked: Array[int] = []
 var seen_events: Array[String] = []
+## What enemies have said in this run, so nobody says it again.
+var said: Array[String] = []
 ## The enemies of the battle being fought, and what kind of stop it is.
 var fight: Array = []
 var fight_kind := ""
@@ -62,7 +70,9 @@ var live := true
 
 func start(new_seed := randi()) -> void:
 	active = true
-	hp = Roster.HERO["hp"]
+	extra_hp = 0
+	sharpened.clear()
+	hp = max_hp()
 	mana = max_mana()
 	charge = 0.0
 	items.assign(Roster.ITEMS.map(func(item: Dictionary) -> int: return item["count"]))
@@ -74,6 +84,7 @@ func start(new_seed := randi()) -> void:
 	used_wishes.clear()
 	described.clear()
 	seen_events.clear()
+	said.clear()
 	tally = _fresh_tally()
 	ending = ""
 	map_seed = new_seed
@@ -116,6 +127,11 @@ func length() -> int:
 	return stops.back()["col"]
 
 
+## Where the wizard can walk from here. A tree may bar the rest.
+func ways() -> Array:
+	return here()["next"].filter(func(id: int) -> bool: return not stops[id].get("barred", false))
+
+
 func walk_to(id: int) -> void:
 	at = id
 	walked.append(id)
@@ -125,8 +141,17 @@ func heal(amount: int) -> int:
 	var before := hp
 	if amount > 0:
 		amount = roundi(amount * (1.0 + charm("heal")))
-	hp = clampi(hp + amount, 1, Roster.HERO["hp"])
+	hp = clampi(hp + amount, 1, max_hp())
 	return hp - before
+
+
+func max_hp() -> int:
+	return Roster.HERO["hp"] + extra_hp
+
+
+## How hard a spell hits, compared to the usual.
+func force(spell: int) -> float:
+	return SHARPENED if spell in sharpened else 1.0
 
 
 func gain_mana(amount: int) -> void:
@@ -238,6 +263,7 @@ func save_run() -> void:
 		file.store_var({
 			"version": VERSION, "hp": hp, "mana": mana, "charge": charge, "items": items, "used": used_wishes, "described": described, "path": wish_path,
 			"gold": gold, "spells": spells, "charms": charms, "seed": map_seed, "world": world,
+			"extra_hp": extra_hp, "sharpened": sharpened, "said": said,
 			"stops": stops, "at": at, "walked": walked, "events": seen_events, "news": news, "toured": toured, "path_asked": path_asked, "tally": tally,
 		})
 
@@ -271,5 +297,13 @@ func load_run() -> bool:
 	toured = data.get("toured", world)
 	path_asked = data.get("path_asked", true)
 	tally = data.get("tally", _fresh_tally())
+	# Nor did version 8 of these. A tree used to stand in place of a stop, with nothing behind it.
+	extra_hp = data.get("extra_hp", 0)
+	sharpened.assign(data.get("sharpened", []))
+	# Version 9 didn't remember what was said.
+	said.assign(data.get("said", []))
+	for stop: Dictionary in stops:
+		if stop["kind"] == "blocked":
+			stop.merge({"kind": "grove", "barred": true, "prize": RunMap.PRIZES[posmod(map_seed + int(stop["id"]), RunMap.PRIZES.size())]}, true)
 	active = true
 	return true

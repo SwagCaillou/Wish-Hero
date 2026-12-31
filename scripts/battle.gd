@@ -43,8 +43,6 @@ const CHARGE_WEAK := 0.2
 const CHARGE_NEW_ACTION := 0.02
 const CHARGE_HURT := 0.03
 const CHARGE_KILL := 0.06
-## A wish the book doesn't know gives back all but this much.
-const FIZZLE_COST := 0.2
 
 const PRIVATE_BACKDROP := "res://assets/private/backgrounds/forest.png"
 
@@ -55,7 +53,9 @@ const POISON_TURNS := 3
 ## What poison costs the wizard each turn, and how long enemy tricks last on them.
 const HERO_POISON := 2
 const HERO_STATUS_TURNS := 2
-const HEX_COST := 2
+## A curse takes this much of the wish bar, and fills it this much slower while it lasts.
+static var hex_drain := 0.15
+static var hex_slows := 1.0
 const WEB_STAFF := 0.5
 ## How much an enemy's guard stops, on top of a little of its health.
 const GUARD_BLOCK := 5
@@ -89,10 +89,14 @@ var _last_to_act := ""
 ## What to do once the player has said who it's for, and where to go if they think again.
 var _then := Callable()
 var _instead := Callable()
-## What enemies can say, from data/voices.json, and what each has said in this battle.
-static var _voices := {}
+## The moments each enemy has spoken up in, in this battle. What they say is in voices.gd.
 var _said := {}
 var _someone_fell := false
+## What the last wish did to each enemy, whether someone has remarked on a wish in this
+## battle, and the turn that happened in.
+var _wish_hits := {}
+var _remarked := false
+var _remarked_in := 0
 ## Wish paths that were open when the battle began, to notice new ones.
 var _paths_before: Array = []
 ## What this action will add to the wish bar: its best hit plus bonuses.
@@ -103,6 +107,11 @@ var _numbers := HitText.new()
 var _foes: EnemyShow
 var _story := BattleStory.new()
 var _log := BattleLog.new()
+## What the wizard has lost in this battle, and the best hit: [damage, with what].
+var _lost := 0
+var _best: Array = [0, ""]
+## The circle of runes behind the wizard, which the menu sits on.
+var _seal := RuneSeal.new()
 
 @onready var _stage: Node2D = $Stage
 @onready var _backdrop: Sprite2D = $Stage/Backdrop
@@ -116,6 +125,8 @@ func _ready() -> void:
 		_backdrop.texture = load(PRIVATE_BACKDROP)
 	add_child(_show)
 	_show.setup(_stage, _backdrop)
+	_stage.add_child(_seal)
+	_stage.move_child(_seal, _backdrop.get_index() + 1)
 	_stage.add_child(_numbers)
 	_numbers.roof = _hud.roof
 	Curtain.open(self)
@@ -125,9 +136,11 @@ func _ready() -> void:
 	_story.changed.connect(func() -> void: _hud.tell(_story.recent()))
 	_hud.chosen.connect(_on_chosen)
 	_hud.wish_box.wished.connect(_on_wished)
+	_hud.wish_box.misunderstood.connect(func(text: String) -> void: _log.misunderstood(text))
 	_hud.went_back.connect(_on_went_back)
 	_hud.opened.connect(_on_menu_opened)
-	_hud.grew.connect(_make_room)
+	_hud.ring.turning.connect(_seal.spin)
+	_hud.free_until = _free_until
 	_hud.peek.pressed.connect(func() -> void:
 		if not busy:
 			_aim(target))
@@ -140,9 +153,11 @@ func attack() -> void:
 		return
 	_with = "your staff"
 	_story.you("You strike %s" % target.title)
-	await _show.staff(hero, target, 1 + int(Run.charm("twice")), func(foe: Fighter) -> void:
+	var blows := [0]
+	await _show.staff(hero, target, 1 + ceili(Run.charm("twice")), func(foe: Fighter) -> void:
+		blows[0] += 1
 		if foe.alive():
-			_strike(foe, ATTACK_DAMAGE * (1.0 + Run.charm("staff")) * (WEB_STAFF if hero.web > 0 else 1.0), []))
+			_strike(foe, ATTACK_DAMAGE * (1.0 + Run.charm("staff")) * (WEB_STAFF if hero.web > 0 else 1.0) * (1.0 if blows[0] == 1 else Run.charm("twice")), []))
 	_hit_charge = CHARGE_STAFF
 	mana = mini(mana + ATTACK_MANA, Run.max_mana())
 	_finish_turn()
@@ -173,17 +188,18 @@ func cast(index: int) -> void:
 	_cast_before = true
 	_refresh()
 	var is_aimed: bool = not spell.get("all", false) and not spell.has("shield")
+	var damage: float = spell.get("damage", 0) * Run.force(index)
 	_with = spell["title"]
 	_story.you("You cast %s%s" % [spell["title"], " at " + target.title if is_aimed else ""])
 	await _show.spell(spell, hero, _targets(spell.get("all", false)), func(foe: Fighter) -> void:
 		if spell.has("shield"):
-			_add_shield(spell["shield"])
+			_add_shield(roundi(spell["shield"] * Run.force(index)))
 			return
 		var combo := _find_combo(foe, spell["types"])
-		_strike(foe, spell["damage"] * float(combo.get("boost", 1.0)), spell["types"])
+		_strike(foe, damage * float(combo.get("boost", 1.0)), spell["types"])
 		_after_hit(foe, spell["types"], combo)
 		if not spell.get("all", false):
-			_arc(foe, spell["damage"], spell["types"])
+			_arc(foe, damage, spell["types"])
 		if foe.alive():
 			if spell.has("burn"):
 				_afflict(foe, "burn", spell["burn"])
@@ -196,7 +212,7 @@ func cast(index: int) -> void:
 
 ## What a spell costs right now.
 func spell_cost(index: int) -> int:
-	return 0 if Run.charm("free_spell") > 0 and not _cast_before else int(Roster.SPELLS[index]["cost"]) + (HEX_COST if hero.hex > 0 else 0) + int(Run.charm("spell_cost"))
+	return 0 if Run.charm("free_spell") > 0 and not _cast_before else int(Roster.SPELLS[index]["cost"]) + int(Run.charm("spell_cost"))
 
 
 func use_item(index: int) -> void:
@@ -227,13 +243,10 @@ func wish(text: String) -> void:
 	text = _book.finish(text, Run.used_wishes)
 	var idea := _book.read(text, Run.used_wishes, Run.described)
 	if not idea["ok"]:
-		if idea["reason"] == "unknown":
-			Progress.note_unknown(text)
-			_log.misunderstood(text)
-			_fizzle()
 		return
 	_hud.wish_box.hide()
 	_begin("wish")
+	_wish_hits.clear()
 	_log.wish(text, idea, wish_fullness(charge))
 	Run.used_wishes.append(idea["id"])
 	Run.described.append_array(idea["describes"])
@@ -290,7 +303,26 @@ func wish(text: String) -> void:
 	if idea["deed"] != "" and Progress.earn(idea["deed"]):
 		await _hud.celebrate(idea["deed"])
 		_refresh()
+	if _remark(idea):
+		# Time to read it before anyone strikes back.
+		await _wait(1.8)
 	_finish_turn()
+
+
+## Someone who saw the wish says something about it, once per battle at most. What's special
+## always gets a word. The rest gets one now and then, more often from a boss.
+func _remark(idea: Dictionary) -> bool:
+	if _remarked or not hero.alive() or _alive().is_empty():
+		return false
+	var who := _alive().filter(func(foe: Fighter) -> bool: return _may_speak(foe, "wish"))
+	var fell := _wish_hits.keys().any(func(foe: Fighter) -> bool: return not foe.alive())
+	var remark := Voices.about_wish(who, idea, _wish_hits, fell)
+	if remark.is_empty() or (not remark[2] and randf() > (0.8 if Run.fight_kind == "boss" else 0.65)):
+		return false
+	_remarked = true
+	_remarked_in = _story.turn
+	_say(remark[0], "wish", remark[1])
+	return true
 
 
 ## A reckless wish leaves whoever survives it furious.
@@ -365,7 +397,7 @@ func _on_chosen(action: String, index: int) -> void:
 		return
 	match action:
 		"attack":
-			_ask_who("Attack", attack, _hud.show_menu)
+			_ask_who("Attack", attack, _hud.show_menu, "attack")
 		"defend":
 			defend()
 		"spell":
@@ -373,7 +405,7 @@ func _on_chosen(action: String, index: int) -> void:
 			if spell.get("all", false) or spell.has("shield"):
 				cast(index)
 			else:
-				_ask_who(spell["title"], cast.bind(index), _hud.show_menu.bind("spells"))
+				_ask_who(spell["title"], cast.bind(index), _hud.show_menu.bind("spells"), "spell", index)
 		"item":
 			use_item(index)
 
@@ -386,21 +418,21 @@ func _on_wished(text: String) -> void:
 		_ask_who("\"%s\"" % str(idea["title"]).to_lower(), wish.bind(text), func() -> void:
 			_hud.show_menu()
 			_hud.wish_box.open()
-			_hud.wish_box.set_text(text))
+			_hud.wish_box.set_text(text), "wish")
 	else:
 		wish(text)
 
 
 ## Asks who something is for, unless only one enemy is left. then: what happens after that.
-## instead: where Back leads.
-func _ask_who(what: String, then: Callable, instead: Callable) -> void:
+## instead: where Back leads. action, index: what it is, for BattleHud.ask_target.
+func _ask_who(what: String, then: Callable, instead: Callable, action: String, index := 0) -> void:
 	if _alive().size() == 1:
 		target = _alive()[0]
 		then.call()
 		return
 	_then = then
 	_instead = instead
-	_hud.ask_target(what)
+	_hud.ask_target(what, action, index)
 
 
 func _on_went_back() -> void:
@@ -417,15 +449,17 @@ func _forget_question() -> void:
 
 
 ## Everyone's name, and what's known about them, while the player picks a spell or a target.
+## With the developer's eye open, for as long as it's the player's turn.
 func _on_menu_opened(which: String) -> void:
-	_hud.show_tags(_alive() if which in ["spells", "target"] else [], _known)
+	_hud.show_tags(_alive() if which in ["spells", "target"] or (which == "main" and Progress.show_weaknesses and not busy) else [], _known)
 	for foe in enemies:
 		foe.targeted = which == "target" and foe.alive()
+	_seal.shine(not busy)
 
 
-## The battle moves up while the menu is tall, so everyone can still be seen.
-func _make_room(by: float) -> void:
-	create_tween().tween_property(self, "position:y", -by, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+## Where the enemies begin, with the names over their heads. The menu's words end before that.
+func _free_until() -> float:
+	return _alive().reduce(func(least: float, foe: Fighter) -> float: return minf(least, foe.home.x - 41), get_viewport_rect().size.x)
 
 
 func _start_fight() -> void:
@@ -440,6 +474,7 @@ func _start_fight() -> void:
 	hero = Fighter.new()
 	hero.is_hero = true
 	hero.setup("hero", Roster.HERO)
+	hero.max_hp = Run.max_hp()
 	hero.hp = maxi(Run.hp - int(Run.charm("battle_hp")), 1)
 	hero.block = int(Run.charm("shield"))
 	_fighters.add_child(hero)
@@ -458,7 +493,6 @@ func _start_fight() -> void:
 	_log.start(self)
 	_layout()
 	_refresh()
-	_hud.show_menu()
 	_hud.hide_menu()
 	if Run.fight_kind == "boss":
 		_hud.hide()
@@ -482,13 +516,12 @@ func _start_fight() -> void:
 
 
 ## again: the last wish came to nothing, so it's still the same turn.
-func _start_player_turn(again := false) -> void:
+func _start_player_turn() -> void:
 	if hero.aloft > 0.0:
 		hero.aloft = 0.0
 		await _show.come_down(hero)
-	if not again:
-		_story.turn += 1
-		await _raise_guards()
+	_story.turn += 1
+	await _raise_guards()
 	if target == null or not is_instance_valid(target) or not target.alive():
 		target = _alive()[0]
 	hero.guarding = false
@@ -536,24 +569,40 @@ func _offer_tip() -> void:
 
 
 func _has_words(foe: Fighter, when: String) -> bool:
-	if _voices.is_empty():
-		_voices = JSON.parse_string(FileAccess.get_file_as_string("res://data/voices.json"))
-	return _voices.get(foe.id, {}).has(when)
+	return not Voices.lines(foe.id, when).is_empty()
+
+
+## Never for the same reason twice, and nobody talks too much: ordinary ones say two things at
+## most, a boss one when they meet, one during the battle and one at the end.
+func _may_speak(foe: Fighter, when: String) -> bool:
+	var said: Array = _said.get(foe, [])
+	if when in said:
+		return false
+	if Run.fight_kind in ["boss", "mini"]:
+		return when in ["meet", "last"] or said.all(func(before: String) -> bool: return before == "meet")
+	return said.size() < 2
 
 
 ## An enemy says something, if it can speak and has a reason to: when they meet, when it's the
 ## last one left ("alone"), at half health, when the wizard is nearly beaten ("winning") and
-## with its last breath. Never the same reason twice, and ordinary ones say two things at most.
+## with its last breath. A boss that remembers the wizard has other words when they meet.
 func _speak(foe: Fighter, when: String, chance := 1.0) -> bool:
-	var said: Array = _said.get_or_add(foe, [])
-	if not _has_words(foe, when) or when in said or randf() > chance:
+	if not _may_speak(foe, when) or randf() > chance:
 		return false
-	if said.size() >= 2 and Run.fight_kind not in ["boss", "mini"]:
+	var line := Voices.reunion(foe.id) if when == "meet" and Run.fight_kind == "boss" else ""
+	if line == "":
+		line = Voices.pick(foe.id, when)
+	if line == "":
 		return false
-	said.append(when)
-	_hud.speak(foe, _voices[foe.id][when].pick_random())
-	Sounds.play(foe.data["sound"], -9.0, 0.85)
+	_say(foe, when, line)
 	return true
+
+
+func _say(foe: Fighter, when: String, line: String) -> void:
+	_said.get_or_add(foe, []).append(when)
+	Run.said.append(line)
+	_hud.speak(foe, line)
+	Sounds.play(foe.data["sound"], -9.0, 0.85)
 
 
 ## Starts the player's action, or returns false if they can't act now.
@@ -574,20 +623,28 @@ func _finish_turn() -> void:
 	for news: Array in _found:
 		_story.news(news[0], BattleStory.NEWS, news[1])
 	_found.clear()
-	charge = minf(charge + _hit_charge + _action_charge, 1.0)
+	_fill_bar(_hit_charge + _action_charge)
 	_hit_charge = 0.0
 	_action_charge = 0.0
 	_refresh()
 	if await _check_end():
 		return
-	if _someone_fell and _alive().size() == 1 and _speak(_alive()[0], "alone", 0.6):
+	if _someone_fell and _alive().size() == 1 and _remarked_in != _story.turn and _speak(_alive()[0], "alone", 0.6):
 		await _wait(0.6)
 	_someone_fell = false
+	if hero.web > 0 and hero.grip > 0:
+		_log.add("vines")
+		_story.news("The vines tighten", BattleStory.FOE)
+		_hurt_hero(hero.grip, "nature", true)
+		await _wait(0.5)
+		if await _check_end():
+			return
 	hero.web = maxi(hero.web - 1, 0)
 	hero.hex = maxi(hero.hex - 1, 0)
 	if hero.poison > 0:
 		hero.poison -= 1
 		hero.hp = maxi(hero.hp - HERO_POISON, 0)
+		_lost += HERO_POISON
 		_log.add("poison")
 		_story.news("The poison burns", BattleStory.FOE)
 		_story.hit(hero, HERO_POISON)
@@ -666,7 +723,7 @@ func _enemy_turn(foe: Fighter) -> void:
 		_make_plan(foe)
 		return
 
-	if foe.hp < foe.max_hp * 0.5 and _speak(foe, "half"):
+	if foe.hp < foe.max_hp * 0.5 and _remarked_in != _story.turn and _speak(foe, "half"):
 		await _wait(0.9)
 	var move := foe.plan
 	foe.plan = ""
@@ -719,7 +776,10 @@ func _enemy_trick(foe: Fighter, move: String) -> void:
 				_story.miss()
 			else:
 				hero.hex = HERO_STATUS_TURNS
-				_story.note("Your spells cost %d MP more." % HEX_COST)
+				charge = maxf(charge - hex_drain, 0.0)
+				_story.note("Your wish bar loses %d%% and won't fill for %d turns." % [roundi(hex_drain * 100), HERO_STATUS_TURNS])
+				_float(hero, "Cursed", "b8f070", 10, HitText.WORDS)
+				_refresh()
 	await _wait(0.85)
 
 
@@ -727,7 +787,7 @@ func _enemy_trick(foe: Fighter, move: String) -> void:
 func _enemy_blow(foe: Fighter, move: String) -> void:
 	var how: Dictionary = Roster.MOVES[move]
 	var is_slam := move == "slam"
-	var damage: float = float(foe.data["slam"]) if is_slam else foe.damage * float(how.get("damage", 1.0))
+	var damage: float = float(foe.data["slam"]) if is_slam else foe.damage * float(foe.data.get("blows", {}).get(move, how.get("damage", 1.0)))
 	damage = damage * Roster.fierce + foe.power * (1.0 if how.has("hits") else 1.5)
 	var misses := _dodges()
 	var told := [false]
@@ -743,14 +803,16 @@ func _enemy_blow(foe: Fighter, move: String) -> void:
 	if hero.alive() and not misses:
 		if how.has("status"):
 			hero.set(how["status"], HERO_STATUS_TURNS)
-			_story.note(how["leaves"])
+			_story.note(foe.data.get("leaves", {}).get(move, how["leaves"]))
+			if how["status"] == "web":
+				hero.grip = int(foe.data.get("grip", 0))
 			if how["status"] == "poison":
 				_float(hero, "Poisoned", "b8e070", 10, HitText.WORDS)
 				Effects.play(_stage, "poison-cloud", hero.middle())
 		if is_slam and hero.guarding:
-			charge = minf(charge + CHARGE_BRACED, 1.0)
+			_fill_bar(CHARGE_BRACED)
 			_float(hero, "Braced!", "ffe27a", 10, HitText.WORDS)
-			_story.note("Braced: +%d%% wish." % roundi(CHARGE_BRACED * 100))
+			_story.note("Braced: +%d%% wish bar." % roundi(CHARGE_BRACED * 100 * (1.0 - Run.charm("slow_bar"))) if hero.hex == 0 else "Braced, but your wish bar is cursed.")
 			_refresh()
 		if Run.charm("thorns") > 0 and _foes.came_close():
 			var pricked := foe.take_hit(int(Run.charm("thorns")))
@@ -761,6 +823,11 @@ func _enemy_blow(foe: Fighter, move: String) -> void:
 	await _foes.leave()
 	if hero.alive() and foe.alive() and hero.hp < hero.max_hp * 0.25:
 		_speak(foe, "winning", 0.6)
+
+
+## Adds to the wish bar, unless a curse is on it.
+func _fill_bar(much: float) -> void:
+	charge = minf(charge + much * (1.0 - Run.charm("slow_bar")) * (1.0 - hex_slows if hero.hex > 0 else 1.0), 1.0)
 
 
 ## Whether a blow goes under the wizard, who may be in the air.
@@ -794,12 +861,20 @@ func _check_end() -> bool:
 	if not hero.alive():
 		Run.tally["by"] = _last_to_act
 	_log.finish(self)
-	if hero.alive() and Run.fight_kind in ["mini", "boss"] and _speak(enemies[0], "last"):
+	# A boss is set free instead, and says who it was.
+	if hero.alive() and Run.fight_kind == "mini" and _speak(enemies[0], "last"):
 		await _wait(1.2)
-	await _wait(1.3)
+	if hero.alive() and Run.fight_kind == "boss":
+		await _set_free(enemies[0])
+	await _wait(0.6 if hero.alive() else 1.3)
 	_hud.say("")
 	Sounds.music("")
-	Sounds.play("victory" if hero.alive() else "defeat")
+	if hero.alive():
+		await _celebrate()
+	else:
+		Sounds.play("defeat")
+	if Run.fight_kind == "boss":
+		Progress.meet_boss(enemies[0].id, hero.alive())
 	if hero.alive() and Run.fight_kind == "boss":
 		Progress.count_win()
 	var opened := Progress.open_paths().filter(func(id: String) -> bool: return id not in _paths_before)
@@ -819,6 +894,41 @@ func _check_end() -> bool:
 	return true
 
 
+## Every boss is someone whose wish turned on them. When it falls, a light rises from where it
+## stood, and for a moment that one speaks.
+func _set_free(boss: Fighter) -> void:
+	var words := Voices.freed(boss.id)
+	if words.is_empty():
+		return
+	await _wait(0.4)
+	var light := WishArt.soft_light(Color("ffe6b0"), 60)
+	light.position = boss.home + Vector2(0, -22)
+	light.modulate.a = 0.0
+	_stage.add_child(light)
+	Sounds.play("holy", -13.0, 0.7)
+	var rise := create_tween().set_parallel()
+	rise.tween_property(light, "modulate:a", 0.75, 0.9)
+	rise.tween_property(light, "position:y", light.position.y - 26, 5.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	await _wait(0.5)
+	_hud.speak(boss, words["line"], words["who"], Color("ffe6b0"))
+	await _wait(2.4)
+	var fade := create_tween()
+	fade.tween_property(light, "modulate:a", 0.0, 0.8)
+	fade.tween_callback(light.queue_free)
+	await _wait(0.4)
+
+
+## The moment of victory, with a line about how this battle went.
+func _celebrate() -> void:
+	var boss: String = enemies[0].id if Run.fight_kind == "boss" else ""
+	var lines := [VictoryShow.say({"kind": Run.fight_kind, "boss": boss, "hp": hero.hp / float(hero.max_hp), "hurt": _lost, "turns": _story.turn, "by_wish": _last_action == "wish"})]
+	lines.append("%d turn%s%s" % [_story.turn, "" if _story.turn == 1 else "s", ". Best hit: %d with %s" % _best if _best[0] > 0 else ""])
+	var show := VictoryShow.new(_stage, _show)
+	add_child(show)
+	await show.play(hero, lines, boss)
+	show.queue_free()
+
+
 ## Gold for every win, and one thing to choose. Health and mana don't come back.
 func _give_rewards() -> void:
 	var gold := Run.win_gold()
@@ -826,7 +936,7 @@ func _give_rewards() -> void:
 	var wares := Wares.rewards(Run.fight_kind)
 	var box := _hud.choice_box
 	while true:
-		var picked: int = await box.ask("Victory!", "You find %d gold. Choose one more thing to take with you." % gold, ["See the map", "Take nothing"], wares)
+		var picked: int = await box.ask("Your reward", "You find %d gold. Choose one more thing to take with you." % gold, ["See the map", "Take nothing"], wares)
 		if picked == wares.size():
 			await _look_at_map()
 			continue
@@ -888,6 +998,8 @@ func _strike(foe: Fighter, base: float, types: Array, charges := true, is_great 
 	var dealt := foe.take_hit(maxi(1, roundi(base * factor * (randf_range(0.9, 1.1) if charges else 1.0))))
 	_story.hit(foe, dealt, weak_to != "")
 	Run.note_hit(dealt, _with)
+	if dealt > _best[0]:
+		_best = [dealt, _with]
 	if dealt == 0:
 		_float(foe, "Blocked", "9cc8ff")
 	elif weak_to != "":
@@ -907,16 +1019,19 @@ func _strike(foe: Fighter, base: float, types: Array, charges := true, is_great 
 	return dealt
 
 
-func _hurt_hero(amount: int, impact := "hurt") -> void:
-	amount = roundi(amount * (1.0 + Run.charm("hurt")))
-	if hero.guarding:
+## steady: nothing makes it more or less, except a shield.
+func _hurt_hero(amount: int, impact := "hurt", steady := false) -> void:
+	if not steady:
+		amount = roundi(amount * (1.0 + Run.charm("hurt")))
+	if hero.guarding and not steady:
 		amount = ceili(amount * GUARD)
 	var dealt := hero.take_hit(amount)
+	_lost += dealt
 	_story.hit(hero, dealt)
 	_float(hero, str(dealt) if dealt > 0 else "Blocked", "ff7a6a" if dealt > 0 else "ffe07a")
 	Sounds.play(impact if dealt > 0 else "block")
 	if dealt > 0:
-		charge = minf(charge + CHARGE_HURT, 1.0)
+		_fill_bar(CHARGE_HURT)
 	_refresh()
 
 
@@ -930,7 +1045,7 @@ func _wish_strike(foe: Fighter, kind: String, idea: Dictionary, full: float, sha
 		_log.add("great hit")
 	var damage: float = rolled[0] * share * (1.0 + Run.charm("wish") + Run.charm("weak_wish") * (1.0 - full) + (Run.charm("shadow") if "shadow" in own else 0.0))
 	var combo := _find_combo(foe, own)
-	_strike(foe, damage * float(combo.get("boost", 1.0)), idea["types"], false, rolled[1])
+	_wish_hits[foe] = _wish_hits.get(foe, 0) + _strike(foe, damage * float(combo.get("boost", 1.0)), idea["types"], false, rolled[1])
 	_after_hit(foe, own, combo)
 	if kind == "attack":
 		_arc(foe, damage, own)
@@ -1023,17 +1138,6 @@ func _afflict(foe: Fighter, status: String, chance: float, turns := 0) -> void:
 	_float(foe, STATUS_WORDS[status][0], {"burn": "ffb060", "poison": "b8e070", "stun": "ffe27a"}[status], 10, HitText.WORDS)
 
 
-func _fizzle() -> void:
-	busy = true
-	_hud.hide_menu()
-	charge -= FIZZLE_COST
-	_refresh()
-	_story.you("The magic slips through your fingers")
-	await _show.fizzle(hero)
-	await _wait(1.0)
-	# The turn isn't used up.
-	_start_player_turn(true)
-
 func _stun(foe: Fighter) -> void:
 	foe.stunned = true
 	foe.queue_redraw()
@@ -1094,9 +1198,9 @@ func _refresh() -> void:
 		costs[i] = spell_cost(i)
 	var blow := ATTACK_DAMAGE * (1.0 + Run.charm("staff")) * (WEB_STAFF if hero.web > 0 else 1.0) * (1.0 + Run.charm("damage"))
 	_hud.set_state({
-		"attack": "%s%d damage" % ["2 x " if Run.charm("twice") > 0 else "", roundi(blow)],
+		"attack": "%d%s damage" % [roundi(blow), " + %d" % roundi(blow * Run.charm("twice")) if Run.charm("twice") > 0 else ""],
 		"hp": hero.hp, "max_hp": hero.max_hp, "block": hero.block, "mana": mana, "max_mana": Run.max_mana(),
-		"charge": charge, "wish_ready": WISH_READY, "items": items, "spells": costs,
+		"charge": charge, "cursed": hero.hex > 0, "wish_ready": WISH_READY, "items": items, "spells": costs,
 	})
 
 
@@ -1108,14 +1212,18 @@ func _wait(seconds: float) -> void:
 func _layout() -> void:
 	var view := get_viewport_rect().size
 	var margin: Vector2 = ScreenScale.safe_margin()
-	var ground := floorf(view.y - margin.y - 84)
-	_backdrop.position = Vector2(floorf((view.x - _backdrop.texture.get_width()) / 2), ground - 196)
+	# The wizard stands in the magic circle, and everyone else on the same ground.
+	var circle := RuneRing.middle(view)
+	var ground := circle.y + 55
+	_seal.position = circle
+	# The forest always reaches the top and the bottom, with a little to spare for when it shakes.
+	_backdrop.position = Vector2(floorf((view.x - _backdrop.texture.get_width()) / 2), clampf(ground - 196, minf(view.y - _backdrop.texture.get_height() + 5, -5), -5))
 	if hero:
-		_place(hero, Vector2(margin.x + 58, ground + 17))
+		_place(hero, circle + Vector2(6, 64))
 	# Fewer enemies stand further in and further apart.
 	var count := enemies.size()
 	var gap := 68 if count > 2 else 84
-	var right := view.x - margin.x - 48 - maxi(3 - count, 0) * 22
+	var right := view.x - margin.x - 48 + minf(margin.x, 4) - maxi(3 - count, 0) * 22
 	for i in count:
 		_place(enemies[i], Vector2(right - (count - 1 - i) * gap, ground + (17 if i % 2 == 0 else 8)))
 	# A big boss stands at the back, with whoever came along in front of it.
