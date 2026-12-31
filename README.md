@@ -11,7 +11,9 @@ A turn-based roguelite for mobile where you type a wish and it gets summoned.
 - `scenes/`: the title screen and the battle
 - `scripts/`: the game's code; enemies, spells, items and charms are listed in `roster.gd`
 - `data/wishes.json`: every wish the game understands
-- `tests/`: automatic checks; how to run them is at the top of `test_battle.gd`
+- `tests/`: automatic checks; how to run them is at the top of `test_battle.gd`. `preview_*` takes pictures
+- `tools/`: tests and pictures on a computer without a screen
+- `docs/`: how to work on the game in a cloud chat
 - `assets/`: art, audio and fonts
 
 To run it, open `project.godot` in Godot and press F5.
