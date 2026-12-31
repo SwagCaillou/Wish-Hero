@@ -100,6 +100,9 @@ func _ready() -> void:
 	_flies.mouse_filter = MOUSE_FILTER_IGNORE
 	_flies.draw.connect(func() -> void: _ground.fireflies(_flies))
 	_marker.texture = MapGround.texture("hero")
+	_marker.material = ShaderMaterial.new()
+	_marker.material.shader = Fighter.ROBES
+	Sanctum.dye(_marker.material)
 	_board.add_child(_flies)
 	_board.add_child(_marker)
 	_build_strip()

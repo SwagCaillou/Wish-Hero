@@ -201,6 +201,19 @@ const PATHS := {
 	"light": {"title": "Light", "say": "Healing works 10% better, and holy wishes heal you for 2.", "heal": 0.1, "holy_heal": 2, "spell": 6, "needs": {"types": ["holy"], "count": 10}, "how": "Make 10 different holy wishes"},
 	"dreamer": {"title": "the Dreamer", "say": "Weak wishes hit 15% harder.", "weak_wish": 0.15, "needs": {"count": 60}, "how": "Discover 60 wishes"},
 }
+## What the wizard can carry. There's only one so far.
+const WEAPONS := {
+	"staff": {"title": "Old Staff", "say": "Costs no MP, and two hits fill half your wish bar."},
+}
+## Robes only change how the wizard looks. dye: the color, see robes.gdshader. Without one
+## they're as they were painted.
+const ROBES := {
+	"midnight": {"title": "Midnight", "say": "The robes you woke in."},
+	"crimson": {"title": "Crimson", "say": "Dyed a long time ago. Nobody says with what.", "dye": [0.985, 1.05, 0.95]},
+	"moss": {"title": "Moss", "say": "The forest hardly notices you.", "dye": [0.31, 0.75, 0.8]},
+	"ash": {"title": "Ash", "say": "Grey as a fire that has gone out.", "dye": [0.08, 0.16, 1.05]},
+	"raven": {"title": "Raven", "say": "For those who walk at night.", "dye": [0.7, 0.4, 0.6]},
+}
 ## Things done once and remembered for good. Each gives every later run a small gift.
 ## how: what it took. mana: more of it, at most. secret: until it's done, the list of
 ## achievements only shows that there is one.

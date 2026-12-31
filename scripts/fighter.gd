@@ -14,6 +14,8 @@ const PLANS := {
 	"attack": preload("res://assets/ui/plan_attack.png"), "slam": preload("res://assets/ui/plan_slam.png"), "guard": preload("res://assets/ui/plan_guard.png"),
 	"trick": preload("res://assets/ui/plan_trick.png"), "unknown": preload("res://assets/ui/plan_unknown.png"),
 }
+## For the wizard: the same flash, and the color of his robes.
+const ROBES := preload("res://assets/shaders/robes.gdshader")
 const FLASH := "shader_type canvas_item; uniform float flash = 0.0; void fragment() { COLOR.rgb = mix(COLOR.rgb, vec3(1.0), flash); }"
 
 var id := ""
@@ -152,9 +154,13 @@ func setup(fighter_id: String, info: Dictionary) -> void:
 	sprite.centered = false
 	sprite.offset = -Vector2(data["feet"])
 	var material_ := ShaderMaterial.new()
-	material_.shader = Shader.new()
-	material_.shader.code = FLASH
+	if is_hero:
+		material_.shader = ROBES
+	else:
+		material_.shader = Shader.new()
+		material_.shader.code = FLASH
 	sprite.material = material_
+	dress()
 	sprite.self_modulate = Color(data.get("tint", "ffffff"))
 	add_child(sprite)
 	add_child(_badges)
@@ -162,6 +168,12 @@ func setup(fighter_id: String, info: Dictionary) -> void:
 	draw.connect(_badges.queue_redraw)
 	sprite.play("idle")
 	sprite.animation_finished.connect(_on_animation_finished)
+
+
+## Puts on the robes chosen in the Sanctum.
+func dress() -> void:
+	if is_hero:
+		Sanctum.dye(sprite.material)
 
 
 func alive() -> bool:

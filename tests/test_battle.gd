@@ -61,6 +61,8 @@ func _ready() -> void:
 	Progress.wins = 0
 	Progress.bosses = {}
 	Progress.seen_opening = true
+	Progress.favorite = ""
+	Progress.robes = "midnight"
 	Progress.show_weaknesses = false
 	Progress.shake_on = true
 	# Tips are for new players. The check of the tips forgets these again.
@@ -121,6 +123,7 @@ func _ready() -> void:
 		await _check_look_and_end()
 		await _check_scenes()
 		await _check_achievements()
+		await _check_sanctum()
 		await _check_opening()
 		await _check_voices()
 	if _only in ["", "book"]:
@@ -340,7 +343,7 @@ func _check_entrances() -> void:
 			await get_tree().create_timer(0.6).timeout
 			_check(Sounds._track == "boss" and battle._hud.visible and battle._hud.ring.buttons.size() == 5, "%s's music and the menu should be there after it" % id)
 			for who: Fighter in [battle.hero] + battle.enemies:
-				_check(who.visible and not who.bare and who.position == who.home and who.modulate == Color.WHITE and who.sprite.position == Vector2.ZERO and who.sprite.material.shader.code == Fighter.FLASH, "%s should stand ready after %s arrives" % [who.title, id])
+				_check(who.visible and not who.bare and who.position == who.home and who.modulate == Color.WHITE and who.sprite.position == Vector2.ZERO and (who.sprite.material.shader == Fighter.ROBES if who.is_hero else who.sprite.material.shader.code == Fighter.FLASH), "%s should stand ready after %s arrives" % [who.title, id])
 			_check(not boss.symbols().is_empty(), "%s should show what it plans" % id)
 			battle.queue_free()
 			await get_tree().process_frame
@@ -1139,6 +1142,63 @@ func _check_achievements() -> void:
 	print("Achievements: checked")
 
 
+## The Sanctum: everything in it fits, locked paths can be read but not chosen, and robes and
+## the favorite are kept.
+func _check_sanctum() -> void:
+	for screen: Array in [[Vector2i(2622, 1206), Vector2(36, 13)], [Vector2i(1572, 723), Vector2.ZERO]]:
+		get_window().size = screen[0]
+		ScreenScale.pretend = screen[1]
+		for all_open: bool in [false, true]:
+			Progress.wishes = _book.wishes.keys() if all_open else []
+			Progress.favorite = ""
+			Progress.robes = "midnight"
+			var title: Control = load("res://scenes/main.tscn").instantiate()
+			add_child(title)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var view := get_viewport().get_visible_rect().grow_individual(-screen[1].x, 0, -screen[1].x, -screen[1].y)
+			var room: Sanctum = title.get_children().filter(func(part: Node) -> bool: return part is Sanctum)[0]
+			await _tap(title.get_node("Column/More/Sanctum").get_global_rect().get_center())
+			_check(room.visible and room.part == "path", "the button should open the Sanctum")
+			for part: String in ["weapon", "path", "robes"]:
+				await get_tree().process_frame
+				await _tap(room._slots.get_node(part).get_global_rect().get_center())
+				_check(room.part == part, "a tap should open %s" % part)
+				for one in Sanctum.all(part):
+					await get_tree().process_frame
+					var tile: Sanctum.Tile = room._wall.get_children().filter(func(other: Sanctum.Tile) -> bool: return other.one["id"] == one["id"])[0]
+					await _tap(tile.get_global_rect().get_center())
+					await get_tree().process_frame
+					await get_tree().process_frame
+					_check(room.looked_at == one["id"] and view.encloses(room._panel.get_global_rect()), "%s should fit the screen, the Sanctum is at %s" % [one["id"], room._panel.get_global_rect()])
+					for label: Label in room._details.find_children("*", "Label", true, false):
+						_check(FitText.width(label.text, label.get_theme_font_size("font_size")) <= Sanctum.WORDS + 1, "'%s' should fit beside the wizard" % label.text)
+					var button: Button = room._details.get_node_or_null("Favorite")
+					_check((button != null) == (part == "path" and all_open), "only an open path can be the favorite, see %s" % one["id"])
+					if button:
+						await _tap(button.get_global_rect().get_center())
+						_check(Progress.favorite == one["id"], "%s should be the favorite now" % one["id"])
+					if part == "robes":
+						_check(Progress.robes == one["id"] and room._hero.sprite.material.get_shader_parameter("dyed") == Roster.ROBES[one["id"]].has("dye"), "%s robes should be worn at once" % one["id"])
+			if all_open:
+				room._show_part("path")
+				await get_tree().process_frame
+				await get_tree().process_frame
+				await _tap(room._details.get_node("Favorite").get_global_rect().get_center())
+				_check(Progress.favorite == "", "a second tap should let the favorite go")
+			await get_tree().process_frame
+			await _tap(room._panel.find_children("*", "Button", true, false)[0].get_global_rect().get_center())
+			_check(not room.visible, "Back should close it")
+			title.queue_free()
+			await get_tree().process_frame
+	Progress.wishes = []
+	Progress.favorite = ""
+	Progress.robes = "midnight"
+	ScreenScale.pretend = Vector2.ZERO
+	get_window().size = Vector2i(2622, 1206)
+	print("Sanctum: checked")
+
+
 ## What happened is told above the battle until the player acts again, and kept in the log.
 func _check_story() -> void:
 	Engine.time_scale = 3.0
@@ -1561,6 +1621,19 @@ func _check_paths() -> void:
 		Run.start(map_seed)
 		hands[str(Run.path_choices())] = true
 	_check(hands.size() > 8, "different runs should deal different paths")
+	# A favorite is always there, however many are open, and the others still change.
+	Progress.favorite = "tide"
+	hands.clear()
+	for map_seed in 40:
+		Run.start(map_seed)
+		var hand := Run.path_choices()
+		_check(hand.size() == 3 and hand[0] == "tide" and hand.count("tide") == 1 and hand[1] != hand[2] and hand == Run.path_choices(), "the favorite should always be offered, once, got %s" % [hand])
+		hands[str(hand)] = true
+	_check(hands.size() > 8, "the other two should still differ from run to run")
+	Progress.wishes = fires.slice(0, 12)
+	_check("tide" not in Run.path_choices(), "a favorite that isn't open can't be offered")
+	Progress.wishes = _book.wishes.keys()
+	Progress.favorite = ""
 	Run.choose_path("")
 	_check(Run.spells == Roster.FIRST_SPELLS and Run.path_asked and Run.charm("great") == 0.0, "going without a path should be fine")
 	for id: String in Roster.PATHS:

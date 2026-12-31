@@ -21,6 +21,9 @@ func _ready() -> void:
 	var morrow := Morrow.new()
 	add_child(morrow)
 	$Column/More/Book.pressed.connect(func() -> void: morrow.open())
+	var sanctum := Sanctum.new()
+	add_child(sanctum)
+	$Column/More/Sanctum.pressed.connect(sanctum.open)
 	# A run saved by an older version can't be continued.
 	var saved := Run.load_run()
 	$Column/Continue.visible = saved
@@ -32,6 +35,7 @@ func _ready() -> void:
 	hero.is_hero = true
 	hero.setup("hero", Roster.HERO)
 	_backdrop.add_child(hero)
+	sanctum.closed.connect(hero.dress)
 	hero.position = Vector2(_backdrop.size.x / 2 - 170, 214)
 
 

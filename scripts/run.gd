@@ -163,13 +163,17 @@ func max_mana() -> int:
 	return MAX_MANA + Progress.gift("mana")
 
 
-## Up to three of the unlocked paths to choose from. The same ones every time for the same
-## run, so closing the game doesn't deal new ones.
+## Up to three of the unlocked paths to choose from, with the favorite always first, so that
+## unlocking more never makes it rarer. The others are the same every time for the same run, so
+## closing the game doesn't deal new ones.
 func path_choices() -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = map_seed + 77
 	var open := Progress.open_paths()
 	var dealt := []
+	if Progress.favorite in open:
+		open.erase(Progress.favorite)
+		dealt.append(Progress.favorite)
 	while dealt.size() < 3 and not open.is_empty():
 		dealt.append(open.pop_at(rng.randi() % open.size()))
 	return dealt

@@ -32,6 +32,9 @@ var shake_on := true
 var tips: Array = []
 ## Whether they've seen how the story begins.
 var seen_opening := false
+## Chosen in the Sanctum: the wish path that's always offered, or empty, and the robes.
+var favorite := ""
+var robes := "midnight"
 ## The developer's button: battles show every weakness, without counting it as found.
 var show_weaknesses := false
 ## Tests turn this off so they never touch the player's real save.
@@ -61,6 +64,8 @@ func _ready() -> void:
 		shake_on = data.get("shake_on", true)
 		tips = data.get("tips", [])
 		seen_opening = data.get("seen_opening", false)
+		favorite = data.get("favorite", "")
+		robes = data.get("robes", "midnight")
 		show_weaknesses = DEVELOPER and data.get("show_weaknesses", false)
 
 
@@ -192,6 +197,16 @@ func see_opening() -> void:
 	_save()
 
 
+func set_favorite(id: String) -> void:
+	favorite = id
+	_save()
+
+
+func wear(id: String) -> void:
+	robes = id
+	_save()
+
+
 func set_show_weaknesses(on: bool) -> void:
 	show_weaknesses = on
 	_save()
@@ -208,4 +223,4 @@ func _save() -> void:
 		return
 	var file := FileAccess.open(PATH, FileAccess.WRITE)
 	if file:
-		file.store_string(JSON.stringify({"wishes": wishes, "weaknesses": weaknesses, "immunities": immunities, "combos": combos, "met": met, "deeds": deeds, "wins": wins, "bosses": bosses, "unknown": unknown, "music_volume": music_volume, "sound_volume": sound_volume, "shake_on": shake_on, "tips": tips, "seen_opening": seen_opening, "show_weaknesses": show_weaknesses}))
+		file.store_string(JSON.stringify({"wishes": wishes, "weaknesses": weaknesses, "immunities": immunities, "combos": combos, "met": met, "deeds": deeds, "wins": wins, "bosses": bosses, "unknown": unknown, "music_volume": music_volume, "sound_volume": sound_volume, "shake_on": shake_on, "tips": tips, "seen_opening": seen_opening, "favorite": favorite, "robes": robes, "show_weaknesses": show_weaknesses}))

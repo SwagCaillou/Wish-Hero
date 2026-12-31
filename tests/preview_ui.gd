@@ -2,7 +2,8 @@ extends Node
 ## Takes pictures of menus and screens: -- --out=FOLDER --only=menu,spells,... (without --headless)
 ## In a battle: menu, spells, items, target, pause, tip, speech, reward, look. The end of a run:
 ## lost, won, gave_up. The map: map, title. Places on it: camp, shop, loot, spring, traveler,
-## ring, cache, stone, lights, shrine, bridge, nest, mirror.
+## ring, cache, stone, lights, shrine, bridge, nest, mirror. The title screen: home, sanctum.
+## ROBES=crimson in front of the command dresses the wizard in other robes.
 ## --phone keeps a phone's margins free.
 
 ## The art of these may not be shared, so the public version doesn't have it. Others step in.
@@ -21,6 +22,7 @@ func _ready() -> void:
 		if arg == "--phone":
 			ScreenScale.pretend = Vector2(36, 13)
 	Progress.saving = false
+	Progress.robes = OS.get_environment("ROBES") if OS.has_environment("ROBES") else "midnight"
 	Progress.wishes = ["fire", "spear", "thunder", "magic", "sword", "gun", "magic missile", "storm", "bow", "ray gun", "meteor shower", "dragon", "feast", "wall of fire", "healing", "hammer"]
 	Progress.weaknesses = {"goblin": ["lightning"], "wolf": ["fire"]}
 	Progress.tips = TipNote.TIPS.keys()
@@ -35,6 +37,8 @@ func _ready() -> void:
 		await _reward_pictures()
 	if _wants(["lost", "won", "gave_up"]):
 		await _end_pictures()
+	if _wants(["home", "sanctum"]):
+		await _home_pictures()
 	if _wants(["map", "title"]):
 		await _map_pictures()
 	if _wants(EventScene.NIGHT.keys()):
@@ -157,6 +161,34 @@ func _scene_pictures() -> void:
 		await _shot("scene_" + place, 1.3)
 		scene.queue_free()
 		await get_tree().process_frame
+
+
+func _home_pictures() -> void:
+	var before := Progress.wishes
+	Progress.wishes = WishBook.shared().wishes.keys().filter(func(id: String) -> bool: return WishBook.shared().wishes[id]["types"].any(func(type: String) -> bool: return type in ["sharp", "lightning"])).slice(0, 40)
+	var home: Control = load("res://scenes/main.tscn").instantiate()
+	add_child(home)
+	await _shot("home", 0.6)
+	home.get_node("Column/More/Sanctum").pressed.emit()
+	var sanctum: Sanctum = home.get_children().filter(func(part: Node) -> bool: return part is Sanctum)[0]
+	Progress.set_favorite("blades")
+	for part: String in ["path", "robes", "weapon"]:
+		sanctum._show_part(part)
+		await _shot("sanctum_" + part, 0.3)
+	sanctum._show_part("path")
+	sanctum._look_at("tide")
+	await _shot("sanctum_locked", 0.3)
+	for robes: String in Roster.ROBES:
+		sanctum._show_part("robes")
+		sanctum._look_at(robes)
+		await _shot("robes_" + robes, 0.2)
+	sanctum.close()
+	await _shot("home_robes", 0.3)
+	Progress.wear("midnight")
+	Progress.set_favorite("")
+	Progress.wishes = before
+	home.queue_free()
+	await get_tree().process_frame
 
 
 func _map_pictures() -> void:

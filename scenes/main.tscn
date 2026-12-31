@@ -3,6 +3,9 @@
 [ext_resource type="Script" path="res://scripts/title.gd" id="title"]
 [ext_resource type="Texture2D" path="res://assets/backgrounds/forest.png" id="forest"]
 [ext_resource type="Script" path="res://scripts/gear_button.gd" id="gear"]
+[ext_resource type="Texture2D" path="res://assets/ui/icon_sanctum.png" id="i_sanctum"]
+[ext_resource type="Texture2D" path="res://assets/ui/icon_morrow.png" id="i_morrow"]
+[ext_resource type="Texture2D" path="res://assets/ui/icon_achievements.png" id="i_achievements"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -66,17 +69,26 @@ layout_mode = 2
 size_flags_horizontal = 4
 theme_override_constants/separation = 8
 
-[node name="Book" type="Button" parent="Column/More"]
-custom_minimum_size = Vector2(104, 24)
+[node name="Sanctum" type="Button" parent="Column/More"]
+custom_minimum_size = Vector2(74, 24)
 layout_mode = 2
 focus_mode = 0
-text = "Wizard Book"
+text = "Sanctum"
+icon = ExtResource("i_sanctum")
+
+[node name="Book" type="Button" parent="Column/More"]
+custom_minimum_size = Vector2(74, 24)
+layout_mode = 2
+focus_mode = 0
+text = "Morrow"
+icon = ExtResource("i_morrow")
 
 [node name="Achievements" type="Button" parent="Column/More"]
-custom_minimum_size = Vector2(104, 24)
+custom_minimum_size = Vector2(98, 24)
 layout_mode = 2
 focus_mode = 0
 text = "Achievements"
+icon = ExtResource("i_achievements")
 
 [node name="Gear" type="Button" parent="."]
 layout_mode = 1

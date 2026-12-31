@@ -109,6 +109,8 @@ static func title(ware: Dictionary) -> String:
 
 ## The small word beside the picture.
 static func label(ware: Dictionary) -> String:
+	if ware["kind"] == "path" and ware["id"] == Progress.favorite:
+		return "Favorite"
 	return {"item": "Item", "spell": "Spell", "charm": "Charm"}.get(ware["kind"], "")
 
 
