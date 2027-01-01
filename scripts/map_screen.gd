@@ -286,6 +286,7 @@ func refresh() -> void:
 	_hp.show_value(Run.hp, Run.max_hp())
 	_mana.show_value(Run.mana, Run.max_mana())
 	_gold.text = str(Run.gold)
+	_charms.with_perks = true
 	_charms.refresh()
 	orb.charge = Run.charge
 	orb.is_ready = Run.charge >= Battle.WISH_READY
@@ -348,9 +349,10 @@ func _arrive(stop: Dictionary) -> void:
 		"camp":
 			await _enter("camp", "A quiet campfire")
 			Sounds.play("campfire")
-			var picked: int = await scene.ask("The fire crackles. How will you spend the night?", ["Rest: +%d HP" % CAMP_HEAL, "Study: +%d MP" % CAMP_MANA])
+			var rest := CAMP_HEAL + int(Run.charm("camp"))
+			var picked: int = await scene.ask("The fire crackles. How will you spend the night?", ["Rest: +%d HP" % rest, "Study: +%d MP" % CAMP_MANA])
 			if picked == 0:
-				Run.heal(CAMP_HEAL)
+				Run.heal(rest)
 				Sounds.play("heal")
 				scene.react({"hp": 1})
 			else:

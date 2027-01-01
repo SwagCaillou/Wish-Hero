@@ -35,6 +35,8 @@ var seen_opening := false
 ## Chosen in the Sanctum: the wish path that's always offered, or empty, and the robes.
 var favorite := ""
 var robes := "midnight"
+## The perks the next run starts with, from Roster.PERKS.
+var perks: Array = []
 ## The developer's button: battles show every weakness, without counting it as found.
 var show_weaknesses := false
 ## Tests turn this off so they never touch the player's real save.
@@ -66,6 +68,7 @@ func _ready() -> void:
 		seen_opening = data.get("seen_opening", false)
 		favorite = data.get("favorite", "")
 		robes = data.get("robes", "midnight")
+		perks = data.get("perks", [])
 		show_weaknesses = DEVELOPER and data.get("show_weaknesses", false)
 
 
@@ -157,6 +160,27 @@ func open_paths() -> Array:
 	return Roster.PATHS.keys().filter(func(id: String) -> bool: return path_progress(id)[0] >= path_progress(id)[1])
 
 
+## How far a perk is from opening, as [done, needed].
+func perk_progress(id: String) -> Array:
+	var needs: Dictionary = Roster.PERKS[id]["needs"]
+	var what: String = needs.keys()[0]
+	var done := 0
+	match what:
+		"met":
+			done = met.size()
+		"wishes":
+			done = wishes.size()
+		"combos":
+			done = combos.size()
+		"bosses":
+			done = bosses.values().filter(func(past: Dictionary) -> bool: return int(past["won"]) > 0).size()
+	return [mini(done, needs[what]), needs[what]]
+
+
+func open_perks() -> Array:
+	return Roster.PERKS.keys().filter(func(id: String) -> bool: return perk_progress(id)[0] >= perk_progress(id)[1])
+
+
 ## Returns true the first time a combo goes off.
 func discover_combo(id: String) -> bool:
 	if id in combos:
@@ -207,6 +231,18 @@ func wear(id: String) -> void:
 	_save()
 
 
+## Equips a perk, or takes it off. Returns false when it isn't open or there's no room.
+func equip(id: String, on: bool) -> bool:
+	if on and (id in perks or id not in open_perks() or perks.size() >= Roster.MAX_PERKS):
+		return false
+	if on:
+		perks.append(id)
+	else:
+		perks.erase(id)
+	_save()
+	return true
+
+
 func set_show_weaknesses(on: bool) -> void:
 	show_weaknesses = on
 	_save()
@@ -223,4 +259,4 @@ func _save() -> void:
 		return
 	var file := FileAccess.open(PATH, FileAccess.WRITE)
 	if file:
-		file.store_string(JSON.stringify({"wishes": wishes, "weaknesses": weaknesses, "immunities": immunities, "combos": combos, "met": met, "deeds": deeds, "wins": wins, "bosses": bosses, "unknown": unknown, "music_volume": music_volume, "sound_volume": sound_volume, "shake_on": shake_on, "tips": tips, "seen_opening": seen_opening, "favorite": favorite, "robes": robes, "show_weaknesses": show_weaknesses}))
+		file.store_string(JSON.stringify({"wishes": wishes, "weaknesses": weaknesses, "immunities": immunities, "combos": combos, "met": met, "deeds": deeds, "wins": wins, "bosses": bosses, "unknown": unknown, "music_volume": music_volume, "sound_volume": sound_volume, "shake_on": shake_on, "tips": tips, "seen_opening": seen_opening, "favorite": favorite, "robes": robes, "perks": perks, "show_weaknesses": show_weaknesses}))

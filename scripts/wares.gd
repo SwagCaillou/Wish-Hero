@@ -2,7 +2,7 @@ class_name Wares
 extends RefCounted
 ## Things the wizard can win or buy. A ware is {kind, id, amount, price, sold}:
 ## item and spell have a place in Roster's lists as id, charm has its name, and
-## gold, heal and wish have an amount.
+## gold, heal and wish have an amount. Paths and perks are shown the same way.
 
 const ICONS := "res://assets/wares/"
 
@@ -102,6 +102,8 @@ static func title(ware: Dictionary) -> String:
 			return Roster.SPELLS[ware["id"]]["title"]
 		"charm":
 			return Roster.CHARMS[ware["id"]]["title"]
+		"perk":
+			return Roster.PERKS[ware["id"]]["title"]
 		"path":
 			return "Path of " + str(Roster.PATHS[ware["id"]]["title"])
 	return {"gold": "Heavy Purse", "heal": "Healing Herbs", "wish": "Stardust"}[ware["kind"]]
@@ -126,6 +128,8 @@ static func say(ware: Dictionary) -> String:
 			return Roster.ITEMS[ware["id"]]["say"]
 		"charm":
 			return Roster.CHARMS[ware["id"]]["say"]
+		"perk":
+			return Roster.PERKS[ware["id"]]["say"]
 		"path":
 			return Roster.PATHS[ware["id"]]["say"]
 	return "%d MP. %s" % [Roster.SPELLS[ware["id"]]["cost"], does(ware)]
@@ -154,6 +158,8 @@ static func icon(ware: Dictionary) -> Texture2D:
 			picture = Roster.SPELLS[ware["id"]]["icon"]
 		"charm":
 			picture = ware["id"]
+		"perk":
+			picture = "perk_" + str(ware["id"])
 		"path":
 			picture = "path_" + str(ware["id"])
 	return load(ICONS + picture + ".png")

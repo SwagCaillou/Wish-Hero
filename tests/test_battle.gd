@@ -45,6 +45,8 @@ var _speed := 5.0
 var _groves := true
 ## A charm everyone starts with, to see how much it does.
 var _charm := ""
+## Perks everyone starts with, for the same reason.
+var _perks: PackedStringArray = []
 var _book := WishBook.new()
 
 
@@ -63,6 +65,7 @@ func _ready() -> void:
 	Progress.seen_opening = true
 	Progress.favorite = ""
 	Progress.robes = "midnight"
+	Progress.perks = []
 	Progress.show_weaknesses = false
 	Progress.shake_on = true
 	# Tips are for new players. The check of the tips forgets these again.
@@ -90,6 +93,8 @@ func _ready() -> void:
 			Battle.hex_slows = float(arg.trim_prefix("--hex=").get_slice("/", 1))
 		if arg.begins_with("--charm="):
 			_charm = arg.trim_prefix("--charm=")
+		if arg.begins_with("--perks="):
+			_perks = arg.trim_prefix("--perks=").split(",")
 		if arg == "--no-groves":
 			_groves = false
 		if arg.begins_with("--shots="):
@@ -139,6 +144,7 @@ func _ready() -> void:
 	if _only in ["", "shop"]:
 		_check_wares()
 		_check_paths()
+		_check_perks()
 		await _check_saving()
 		await _check_rewards()
 		await _check_shop_screen()
@@ -1104,6 +1110,7 @@ func _check_achievements() -> void:
 		for all_done: bool in [false, true]:
 			Progress.deeds = Roster.DEEDS.keys() if all_done else []
 			Progress.wishes = _book.wishes.keys() if all_done else ["fire", "lava"]
+			_open_perks(all_done)
 			var title: Control = load("res://scenes/main.tscn").instantiate()
 			add_child(title)
 			await get_tree().process_frame
@@ -1116,7 +1123,7 @@ func _check_achievements() -> void:
 			await _tap(title.get_node("Column/More/Achievements").get_global_rect().get_center())
 			await get_tree().process_frame
 			var tiles := page._wall.get_children()
-			_check(page.visible and tiles.size() == Roster.DEEDS.size() + Roster.PATHS.size() and page._count.text == "%d of %d" % [tiles.size() if all_done else 0, tiles.size()], "the wall should have everything on it, it says %s" % page._count.text)
+			_check(page.visible and tiles.size() == Roster.DEEDS.size() + Roster.PATHS.size() + Roster.PERKS.size() and page._count.text == "%d of %d" % [tiles.size() if all_done else 0, tiles.size()], "the wall should have everything on it, it says %s" % page._count.text)
 			for tile: Achievements.Tile in tiles:
 				await _tap(tile.get_global_rect().get_center())
 				await get_tree().process_frame
@@ -1137,9 +1144,52 @@ func _check_achievements() -> void:
 			await get_tree().process_frame
 	Progress.deeds = []
 	Progress.wishes = []
+	_open_perks(false)
 	ScreenScale.pretend = Vector2.ZERO
 	get_window().size = Vector2i(2622, 1206)
 	print("Achievements: checked")
+
+
+## Does what opens every perk, or forgets it all. Wishes are left alone.
+func _open_perks(open: bool) -> void:
+	Progress.perks = []
+	Progress.met = ["slime", "mossling", "weaver", "treant"] if open else []
+	Progress.combos = Roster.COMBOS.keys().slice(0, 2) if open else []
+	Progress.bosses = {"treant": {"won": 1, "lost": 0, "last": "won"}} if open else {}
+
+
+## Perks are earned, three at most come along, and each does what it says for the whole run.
+func _check_perks() -> void:
+	Progress.wishes = []
+	_open_perks(false)
+	_check(Progress.open_perks().is_empty() and not Progress.equip("coin", true), "a new player should have no perks")
+	Progress.perks = ["well"]
+	Run.start(3)
+	_check(Run.perks.is_empty() and Run.max_hp() == Roster.HERO["hp"], "a locked perk shouldn't do anything")
+	Progress.bosses = {"treant": {"won": 0, "lost": 2, "last": "lost"}}
+	_check("well" not in Progress.open_perks(), "losing to a boss shouldn't open the well")
+	_open_perks(true)
+	Progress.wishes = _book.wishes.keys().slice(0, 20)
+	_check(Progress.open_perks().size() == Roster.PERKS.size(), "every perk should be within reach, got %s" % [Progress.open_perks()])
+	_check(Progress.equip("coin", true) and not Progress.equip("coin", true) and Progress.equip("robes", true) and Progress.equip("well", true) and not Progress.equip("embers", true), "three different perks fit, no more")
+	var mana := Roster.MAX_MANA + Progress.gift("mana")
+	Run.start(3)
+	_check(Run.gold == 25 and Run.max_hp() == 62 and Run.hp == 62 and Run.max_mana() == mana + 6 and Run.mana == mana + 6 and is_equal_approx(Run.charm("slow_bar"), 0.15), "perks should count from the start: %d gold, %d of %d HP, %d MP" % [Run.gold, Run.hp, Run.max_hp(), Run.mana])
+	Run.live = true
+	Run.save_run()
+	Run.live = false
+	Progress.perks = ["embers"]
+	_check(Run.max_hp() == 62 and Run.load_run() and Run.perks == ["coin", "robes", "well"] and Run.charm("camp") == 0.0, "changing perks shouldn't change a run that's under way")
+	Run.end()
+	DirAccess.remove_absolute(Run.path)
+	Run.start(3)
+	_check(Run.charm("camp") == 6.0 and Run.gold == 0 and Run.max_hp() == Roster.HERO["hp"], "the next run should have the new ones")
+	for id: String in Roster.PERKS:
+		_check(Wares.icon({"kind": "perk", "id": id}) != null and Roster.PERKS[id]["needs"].size() == 1, "%s needs a picture and something that opens it" % id)
+	_open_perks(false)
+	Progress.wishes = []
+	Run.start(3)
+	print("Perks: checked")
 
 
 ## The Sanctum: everything in it fits, locked paths can be read but not chosen, and robes and
@@ -1150,6 +1200,7 @@ func _check_sanctum() -> void:
 		ScreenScale.pretend = screen[1]
 		for all_open: bool in [false, true]:
 			Progress.wishes = _book.wishes.keys() if all_open else []
+			_open_perks(all_open)
 			Progress.favorite = ""
 			Progress.robes = "midnight"
 			var title: Control = load("res://scenes/main.tscn").instantiate()
@@ -1160,9 +1211,9 @@ func _check_sanctum() -> void:
 			var room: Sanctum = title.get_children().filter(func(part: Node) -> bool: return part is Sanctum)[0]
 			await _tap(title.get_node("Column/More/Sanctum").get_global_rect().get_center())
 			_check(room.visible and room.part == "path", "the button should open the Sanctum")
-			for part: String in ["weapon", "path", "robes"]:
+			for part: String in ["weapon", "path", "robes", "perk"]:
 				await get_tree().process_frame
-				await _tap(room._slots.get_node(part).get_global_rect().get_center())
+				await _tap((room._perks.get_child(0) if part == "perk" else room._slots.get_node(part)).get_global_rect().get_center())
 				_check(room.part == part, "a tap should open %s" % part)
 				for one in Sanctum.all(part):
 					await get_tree().process_frame
@@ -1173,7 +1224,14 @@ func _check_sanctum() -> void:
 					_check(room.looked_at == one["id"] and view.encloses(room._panel.get_global_rect()), "%s should fit the screen, the Sanctum is at %s" % [one["id"], room._panel.get_global_rect()])
 					for label: Label in room._details.find_children("*", "Label", true, false):
 						_check(FitText.width(label.text, label.get_theme_font_size("font_size")) <= Sanctum.WORDS + 1, "'%s' should fit beside the wizard" % label.text)
-					var button: Button = room._details.get_node_or_null("Favorite")
+					var button: Button = room._details.get_node_or_null("Choice")
+					if part == "perk":
+						var had_room := Progress.perks.size() < Roster.MAX_PERKS
+						_check((button != null) == (all_open and had_room), "%s should have a button only when it can be equipped" % one["id"])
+						if button:
+							await _tap(button.get_global_rect().get_center())
+							_check(one["id"] in Progress.perks, "%s should be equipped now" % one["id"])
+						continue
 					_check((button != null) == (part == "path" and all_open), "only an open path can be the favorite, see %s" % one["id"])
 					if button:
 						await _tap(button.get_global_rect().get_center())
@@ -1184,14 +1242,23 @@ func _check_sanctum() -> void:
 				room._show_part("path")
 				await get_tree().process_frame
 				await get_tree().process_frame
-				await _tap(room._details.get_node("Favorite").get_global_rect().get_center())
+				await _tap(room._details.get_node("Choice").get_global_rect().get_center())
 				_check(Progress.favorite == "", "a second tap should let the favorite go")
+				_check(Progress.perks.size() == Roster.MAX_PERKS, "three perks should fit, no more, got %s" % [Progress.perks])
+				var first: String = Progress.perks[0]
+				await get_tree().process_frame
+				await _tap(room._perks.get_child(0).get_global_rect().get_center())
+				await get_tree().process_frame
+				await get_tree().process_frame
+				await _tap(room._details.get_node("Choice").get_global_rect().get_center())
+				_check(first not in Progress.perks and Progress.perks.size() == Roster.MAX_PERKS - 1, "a second tap should take a perk off")
 			await get_tree().process_frame
 			await _tap(room._panel.find_children("*", "Button", true, false)[0].get_global_rect().get_center())
 			_check(not room.visible, "Back should close it")
 			title.queue_free()
 			await get_tree().process_frame
 	Progress.wishes = []
+	_open_perks(false)
 	Progress.favorite = ""
 	Progress.robes = "midnight"
 	ScreenScale.pretend = Vector2.ZERO
@@ -1687,7 +1754,7 @@ func _check_saving() -> void:
 	var old: Dictionary = file.get_var()
 	file.close()
 	old["version"] = 7
-	for key: String in ["toured", "path_asked", "tally", "extra_hp", "sharpened", "said"]:
+	for key: String in ["toured", "path_asked", "tally", "extra_hp", "sharpened", "said", "perks"]:
 		old.erase(key)
 	# Trees stood in place of a stop then, with nothing behind them.
 	var tree := 0
@@ -2520,6 +2587,11 @@ func _play_runs(style: String) -> void:
 	for run in range(_first_run, _first_run + _runs):
 		seed(run)
 		Run.start(run)
+		if not _perks.is_empty():
+			Run.perks.assign(_perks)
+			Run.hp = Run.max_hp()
+			Run.mana = Run.max_mana()
+			Run.gold = int(Run.charm("purse"))
 		# Only players who know the game well have paths by now. They play all of them in turn.
 		Run.choose_path(Roster.PATHS.keys()[run % Roster.PATHS.size()] if style == "clever" else "")
 		if _charm != "":
@@ -2554,7 +2626,7 @@ func _play_runs(style: String) -> void:
 			match stop["kind"]:
 				"camp":
 					if Run.hp < 42:
-						Run.heal(MapScreen.CAMP_HEAL)
+						Run.heal(MapScreen.CAMP_HEAL + int(Run.charm("camp")))
 					else:
 						Run.gain_mana(MapScreen.CAMP_MANA)
 				"loot":

@@ -59,6 +59,7 @@ func _start(group: Array, kind := "battle") -> Battle:
 	Run.spells.assign([0, 6, 2, 10])
 	Run.items.assign([1, 1, 1])
 	Run.charms.assign(["oak", "quill"])
+	Run.perks.assign(["coin", "robes"])
 	Run.charge = 0.6
 	Run.mana = 8
 	var battle: Battle = load("res://scenes/battle.tscn").instantiate()
@@ -172,12 +173,23 @@ func _home_pictures() -> void:
 	home.get_node("Column/More/Sanctum").pressed.emit()
 	var sanctum: Sanctum = home.get_children().filter(func(part: Node) -> bool: return part is Sanctum)[0]
 	Progress.set_favorite("blades")
-	for part: String in ["path", "robes", "weapon"]:
+	Progress.met = ["slime", "mossling", "weaver", "treant"]
+	Progress.combos = Roster.COMBOS.keys().slice(0, 2)
+	Progress.equip("coin", true)
+	Progress.equip("robes", true)
+	for part: String in ["path", "robes", "weapon", "perk"]:
 		sanctum._show_part(part)
 		await _shot("sanctum_" + part, 0.3)
 	sanctum._show_part("path")
 	sanctum._look_at("tide")
 	await _shot("sanctum_locked", 0.3)
+	sanctum._show_part("perk")
+	sanctum._look_at("well")
+	await _shot("sanctum_perk_locked", 0.2)
+	home.get_node("Column/More/Achievements").pressed.emit()
+	sanctum.hide()
+	await _shot("achievements", 0.2)
+	home.get_children().filter(func(part: Node) -> bool: return part is Achievements)[0].hide()
 	for robes: String in Roster.ROBES:
 		sanctum._show_part("robes")
 		sanctum._look_at(robes)
@@ -185,6 +197,9 @@ func _home_pictures() -> void:
 	sanctum.close()
 	await _shot("home_robes", 0.3)
 	Progress.wear("midnight")
+	Progress.perks = []
+	Progress.met = []
+	Progress.combos = []
 	Progress.set_favorite("")
 	Progress.wishes = before
 	home.queue_free()

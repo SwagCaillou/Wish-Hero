@@ -6,7 +6,7 @@ extends Node
 
 ## Raise this whenever what's saved changes. Saves older than OLDEST are ignored; the ones in
 ## between are filled in, see load_run.
-const VERSION := 10
+const VERSION := 11
 const OLDEST := 7
 const MAX_MANA := Roster.MAX_MANA
 ## How many single-use items fit in the bag, whatever they are.
@@ -33,6 +33,8 @@ var sharpened: Array[int] = []
 var extra_hp := 0
 ## Charms found this run, by id.
 var charms: Array[String] = []
+## The perks this run began with. Changing them in the Sanctum counts from the next one.
+var perks: Array[String] = []
 ## The wish path for this run, from Roster.PATHS, or empty. path_asked: the player has had
 ## the choice, if there was one.
 var wish_path := ""
@@ -72,14 +74,15 @@ func start(new_seed := randi()) -> void:
 	active = true
 	extra_hp = 0
 	sharpened.clear()
+	charms.clear()
+	wish_path = ""
+	perks.assign(Progress.perks.filter(func(id: String) -> bool: return id in Progress.open_perks()).slice(0, Roster.MAX_PERKS))
 	hp = max_hp()
 	mana = max_mana()
 	charge = 0.0
 	items.assign(Roster.ITEMS.map(func(item: Dictionary) -> int: return item["count"]))
-	gold = 0
+	gold = int(charm("purse"))
 	spells.assign(Roster.FIRST_SPELLS)
-	charms.clear()
-	wish_path = ""
 	path_asked = false
 	used_wishes.clear()
 	described.clear()
@@ -146,7 +149,7 @@ func heal(amount: int) -> int:
 
 
 func max_hp() -> int:
-	return Roster.HERO["hp"] + extra_hp
+	return Roster.HERO["hp"] + extra_hp + int(charm("max_hp"))
 
 
 ## How hard a spell hits, compared to the usual.
@@ -160,7 +163,7 @@ func gain_mana(amount: int) -> void:
 
 ## The most mana the wizard can hold, with what their deeds have added for good.
 func max_mana() -> int:
-	return MAX_MANA + Progress.gift("mana")
+	return MAX_MANA + Progress.gift("mana") + int(charm("max_mana"))
 
 
 ## Up to three of the unlocked paths to choose from, with the favorite always first, so that
@@ -187,11 +190,13 @@ func choose_path(id: String) -> void:
 	save_run()
 
 
-## Adds up what the charms and the wish path do in one way, such as "shield". 0 when none do.
+## Adds up what the charms, the perks and the wish path do in one way, such as "shield". 0 when none do.
 func charm(effect: String) -> float:
 	var total := float(Roster.PATHS[wish_path].get(effect, 0.0)) if wish_path != "" else 0.0
 	for id in charms:
 		total += float(Roster.CHARMS[id].get(effect, 0.0))
+	for id in perks:
+		total += float(Roster.PERKS.get(id, {}).get(effect, 0.0))
 	return total
 
 
@@ -267,7 +272,7 @@ func save_run() -> void:
 		file.store_var({
 			"version": VERSION, "hp": hp, "mana": mana, "charge": charge, "items": items, "used": used_wishes, "described": described, "path": wish_path,
 			"gold": gold, "spells": spells, "charms": charms, "seed": map_seed, "world": world,
-			"extra_hp": extra_hp, "sharpened": sharpened, "said": said,
+			"extra_hp": extra_hp, "sharpened": sharpened, "said": said, "perks": perks,
 			"stops": stops, "at": at, "walked": walked, "events": seen_events, "news": news, "toured": toured, "path_asked": path_asked, "tally": tally,
 		})
 
@@ -306,6 +311,8 @@ func load_run() -> bool:
 	sharpened.assign(data.get("sharpened", []))
 	# Version 9 didn't remember what was said.
 	said.assign(data.get("said", []))
+	# Nor version 10 of perks.
+	perks.assign(data.get("perks", []))
 	for stop: Dictionary in stops:
 		if stop["kind"] == "blocked":
 			stop.merge({"kind": "grove", "barred": true, "prize": RunMap.PRIZES[posmod(map_seed + int(stop["id"]), RunMap.PRIZES.size())]}, true)

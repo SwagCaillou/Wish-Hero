@@ -74,6 +74,10 @@ static func all() -> Array[Dictionary]:
 		var path: Dictionary = Roster.PATHS[id]
 		var progress := Progress.path_progress(id)
 		found.append({"title": "Path of " + str(path["title"]), "how": path["how"] + ".", "gives": path["say"], "icon": Wares.icon({"kind": "path", "id": id}), "done": progress[0], "need": progress[1], "secret": false})
+	for id: String in Roster.PERKS:
+		var perk: Dictionary = Roster.PERKS[id]
+		var progress := Progress.perk_progress(id)
+		found.append({"title": perk["title"], "how": perk["how"] + ".", "gives": "Perk: " + perk["say"], "icon": Wares.icon({"kind": "perk", "id": id}), "done": progress[0], "need": progress[1], "secret": false})
 	var rank := func(one: Dictionary) -> float:
 		if one["done"] >= one["need"]:
 			return 2.0

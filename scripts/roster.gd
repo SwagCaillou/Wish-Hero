@@ -214,6 +214,16 @@ const ROBES := {
 	"ash": {"title": "Ash", "say": "Grey as a fire that has gone out.", "dye": [0.08, 0.16, 1.05]},
 	"raven": {"title": "Raven", "say": "For those who walk at night.", "dye": [0.7, 0.4, 0.6]},
 }
+## Small helps the player equips in the Sanctum before a run, MAX_PERKS at most. needs: what
+## opens them, see Progress.perk_progress, and how: the same in words. The strong ones have a
+## price. purse: gold to start with. camp: more health from resting. Others work as charms do.
+const MAX_PERKS := 3
+const PERKS := {
+	"coin": {"title": "Traveler's Coin", "say": "Start each run with 25 gold.", "purse": 25, "needs": {"met": 4}, "how": "Meet 4 different creatures"},
+	"embers": {"title": "Warm Embers", "say": "Resting at a campfire heals 6 more HP.", "camp": 6, "needs": {"wishes": 20}, "how": "Discover 20 wishes"},
+	"robes": {"title": "Thick Robes", "say": "+10 to your maximum HP, but your wish bar fills 15% slower.", "max_hp": 10, "slow_bar": 0.15, "needs": {"combos": 2}, "how": "Discover 2 combos"},
+	"well": {"title": "Deep Well", "say": "+6 to your maximum MP, but 8 less maximum HP.", "max_mana": 6, "max_hp": -8, "needs": {"bosses": 1}, "how": "Defeat a boss"},
+}
 ## Things done once and remembered for good. Each gives every later run a small gift.
 ## how: what it took. mana: more of it, at most. secret: until it's done, the list of
 ## achievements only shows that there is one.

@@ -97,8 +97,9 @@ var _someone_fell := false
 var _wish_hits := {}
 var _remarked := false
 var _remarked_in := 0
-## Wish paths that were open when the battle began, to notice new ones.
+## Wish paths and perks that were open when the battle began, to notice new ones.
 var _paths_before: Array = []
+var _perks_before: Array = []
 ## What this action will add to the wish bar: its best hit plus bonuses.
 var _hit_charge := 0.0
 var _action_charge := 0.0
@@ -471,6 +472,7 @@ func _start_fight() -> void:
 	var level := Roster.level_of(Run.fight_kind, Run.here()["col"])
 	Sounds.music({"boss": "", "easy": "battle", "early": "battle"}.get(level, level))
 	_paths_before = Progress.open_paths()
+	_perks_before = Progress.open_perks()
 	hero = Fighter.new()
 	hero.is_hero = true
 	hero.setup("hero", Roster.HERO)
@@ -879,9 +881,11 @@ func _check_end() -> bool:
 	if hero.alive() and Run.fight_kind == "boss":
 		Progress.count_win()
 	var opened := Progress.open_paths().filter(func(id: String) -> bool: return id not in _paths_before)
-	if not opened.is_empty():
-		var names := ", ".join(opened.map(func(id: String) -> String: return "Path of " + str(Roster.PATHS[id]["title"])))
-		_hud.say("New wish path: %s!" % names)
+	var earned := Progress.open_perks().filter(func(id: String) -> bool: return id not in _perks_before)
+	for found: Array in [["New wish path", opened, "path"], ["New perk", earned, "perk"]]:
+		if found[1].is_empty():
+			continue
+		_hud.say("%s: %s!" % [found[0], ", ".join(found[1].map(func(id: String) -> String: return Wares.title({"kind": found[2], "id": id})))])
 		Sounds.play("discover")
 		await _wait(1.8)
 		_hud.say("")

@@ -1,7 +1,7 @@
 class_name Sanctum
 extends Control
 ## Where the wizard gets ready between runs, opened from the title screen: the weapon, a
-## favorite wish path and the color of the robes. What's chosen on the left can be changed on
+## favorite wish path, the color of the robes and up to three perks. What's chosen on the left can be changed on
 ## the right. It's kept in Progress and counts from the next run on; robes change at once.
 
 signal closed
@@ -17,7 +17,7 @@ const HERO := preload("res://assets/characters/hero/idle.png")
 const STAFF_AT := Rect2(65, 32, 21, 22)
 const ROBES_AT := Rect2(38, 66, 21, 22)
 
-## What's open on the right: "weapon", "path" or "robes".
+## What's open on the right: "weapon", "path", "robes" or "perk".
 var part := "path"
 ## The one that's being looked at there.
 var looked_at := ""
@@ -25,6 +25,9 @@ var looked_at := ""
 var _panel := PanelContainer.new()
 var _count := Label.new()
 var _slots := VBoxContainer.new()
+## The places for perks, under the wizard.
+var _perks := HBoxContainer.new()
+var _perks_title := Label.new()
 var _wall := GridContainer.new()
 var _details := VBoxContainer.new()
 var _hero := Fighter.new()
@@ -46,7 +49,14 @@ func _init() -> void:
 	row.add_theme_constant_override("separation", 10)
 	_slots.add_theme_constant_override("separation", 0)
 	row.add_child(_slots)
-	row.add_child(_make_stage())
+	var middle := VBoxContainer.new()
+	middle.add_theme_constant_override("separation", 2)
+	middle.add_child(_make_stage())
+	_perks.add_theme_constant_override("separation", 0)
+	middle.add_child(_perks)
+	_perks_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	middle.add_child(_perks_title)
+	row.add_child(middle)
 	var right := VBoxContainer.new()
 	right.add_theme_constant_override("separation", 5)
 	_wall.columns = ACROSS
@@ -97,6 +107,10 @@ static func all(where: String) -> Array[Dictionary]:
 			var open_ones := Progress.open_paths()
 			for id: String in Roster.PATHS:
 				found.append({"id": id, "icon": Wares.icon({"kind": "path", "id": id}), "open": id in open_ones, "worn": id == Progress.favorite and id in open_ones})
+		"perk":
+			for id: String in Roster.PERKS:
+				var is_open := id in Progress.open_perks()
+				found.append({"id": id, "icon": Wares.icon({"kind": "perk", "id": id}), "open": is_open, "worn": is_open and id in Progress.perks})
 		"robes":
 			for id: String in Roster.ROBES:
 				found.append({"id": id, "icon": _cut(ROBES_AT), "robes": id, "open": true, "worn": id == Progress.robes})
@@ -131,16 +145,17 @@ func _make_top() -> Control:
 
 func _make_stage() -> Control:
 	var stage := Control.new()
-	stage.custom_minimum_size = Vector2(88, 0)
+	stage.custom_minimum_size = Vector2(114, 0)
+	stage.size_flags_vertical = SIZE_EXPAND_FILL
 	stage.draw.connect(func() -> void:
 		stage.draw_rect(Rect2(Vector2.ZERO, stage.size), Color("4a3a68"))
 		stage.draw_rect(Rect2(Vector2.ONE, stage.size - Vector2(2, 2)), Color("1a1228"))
-		stage.draw_set_transform(Vector2(44, _floor(stage)), 0.0, Vector2(1.0, 0.25))
+		stage.draw_set_transform(Vector2(57, _floor(stage)), 0.0, Vector2(1.0, 0.25))
 		stage.draw_circle(Vector2.ZERO, 34, Color("33264e")))
 	_hero.is_hero = true
 	_hero.setup("hero", Roster.HERO)
 	stage.add_child(_hero)
-	stage.resized.connect(func() -> void: _hero.position = Vector2(40, _floor(stage)))
+	stage.resized.connect(func() -> void: _hero.position = Vector2(53, _floor(stage)))
 	return stage
 
 
@@ -179,6 +194,20 @@ func _refresh() -> void:
 		var title := _label(which.capitalize(), GOLD if which == part else PALE)
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_slots.add_child(title)
+	_clear(_perks)
+	var equipped := all("perk").filter(func(one: Dictionary) -> bool: return one["worn"])
+	for i in Roster.MAX_PERKS:
+		var slot := Tile.new(equipped[i] if i < equipped.size() else {"id": "", "open": false, "worn": false})
+		slot.chosen = part == "perk" and slot.one["id"] == looked_at
+		slot.pressed.connect(func() -> void:
+			Sounds.play("tap")
+			_show_part("perk")
+			if slot.one["id"] != "":
+				looked_at = slot.one["id"]
+				_refresh())
+		_perks.add_child(slot)
+	_perks_title.text = "Perks"
+	_perks_title.add_theme_color_override("font_color", GOLD if part == "perk" else PALE)
 	_clear(_wall)
 	var every := all(part)
 	for one in every:
@@ -187,13 +216,15 @@ func _refresh() -> void:
 		tile.marked = one["worn"] and every.size() > 1
 		tile.pressed.connect(_look_at.bind(one["id"]))
 		_wall.add_child(tile)
-	_count.text = "%d of %d" % [every.filter(func(one: Dictionary) -> bool: return one["open"]).size(), every.size()] if part == "path" else ""
+	_count.text = "%d of %d" % [every.filter(func(one: Dictionary) -> bool: return one["open"]).size(), every.size()] if part in ["path", "perk"] else ""
 	_clear(_details)
 	match part:
 		"weapon":
 			_tell_about(Roster.WEAPONS[looked_at])
 		"path":
 			_tell_path()
+		"perk":
+			_tell_perk()
 		"robes":
 			_tell_about(Roster.ROBES[looked_at])
 	_panel.reset_size()
@@ -220,16 +251,42 @@ func _tell_path() -> void:
 	_details.add_child(_label(FitText.lines("Path of " + str(path["title"]), WORDS, 20), GOLD if is_open else Color.WHITE, 20))
 	_details.add_child(_label(FitText.lines(path["say"], WORDS), PALE))
 	if not is_open:
-		var progress := Progress.path_progress(looked_at)
-		_details.add_child(_label(FitText.lines(path["how"] + ".", WORDS), BLUE))
-		_details.add_child(Achievements.Bar.new(progress[0], progress[1]))
+		_tell_how(path["how"], Progress.path_progress(looked_at))
 		return
 	_details.add_child(_label("You start with %s." % Roster.SPELLS[path.get("spell", Roster.FIRST_SPELLS[0])]["title"], BLUE))
 	var is_favorite := looked_at == Progress.favorite
+	_add_choice("Always offered" if is_favorite else "Always offer this path", is_favorite, func() -> void: Progress.set_favorite("" if is_favorite else looked_at))
+
+
+func _tell_perk() -> void:
+	var perk: Dictionary = Roster.PERKS[looked_at]
+	var is_open := looked_at in Progress.open_perks()
+	_details.add_child(_label(FitText.lines(perk["title"], WORDS, 20), GOLD if is_open else Color.WHITE, 20))
+	_details.add_child(_label(FitText.lines(perk["say"], WORDS), PALE))
+	if not is_open:
+		_tell_how(perk["how"], Progress.perk_progress(looked_at))
+		return
+	var is_worn := looked_at in Progress.perks
+	if not is_worn and Progress.perks.size() >= Roster.MAX_PERKS:
+		_details.add_child(_label("You carry %d perks already.\nTake one off to make room." % Roster.MAX_PERKS, BLUE))
+		return
+	_add_choice("Equipped" if is_worn else "Equip", is_worn, func() -> void: Progress.equip(looked_at, not is_worn))
+	if Run.active:
+		_details.add_child(_label(FitText.lines("Changes count from your next run.", WORDS), BLUE))
+
+
+## What opens something that's still locked, and how far along it is.
+func _tell_how(how: String, progress: Array) -> void:
+	_details.add_child(_label(FitText.lines(how + ".", WORDS), BLUE))
+	_details.add_child(Achievements.Bar.new(progress[0], progress[1]))
+
+
+## The button under what's being looked at. is_on: it's chosen, and a tap undoes that.
+func _add_choice(words: String, is_on: bool, action: Callable) -> void:
 	var button := Button.new()
-	button.name = "Favorite"
-	button.text = "Always offered" if is_favorite else "Always offer this path"
-	if is_favorite:
+	button.name = "Choice"
+	button.text = words
+	if is_on:
 		button.icon = load("res://assets/map/check.png")
 	else:
 		button.theme_type_variation = &"GoldButton"
@@ -238,7 +295,7 @@ func _tell_path() -> void:
 	button.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	button.pressed.connect(func() -> void:
 		Sounds.play("tap")
-		Progress.set_favorite("" if is_favorite else looked_at)
+		action.call()
 		_refresh())
 	_details.add_child(button)
 

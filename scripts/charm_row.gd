@@ -1,8 +1,10 @@
 class_name CharmRow
 extends HBoxContainer
-## The wish path and the charms found this run, as small pictures. SymbolTip tells what
-## each one does.
+## The wish path and the charms found this run, as small pictures, and on the map the perks it
+## began with. SymbolTip tells what each one does.
 
+## In battle the messages need the room.
+var with_perks := false
 var _shown: Array = []
 
 
@@ -13,6 +15,8 @@ func _init() -> void:
 
 func refresh() -> void:
 	_shown = Run.charms.map(func(id: String) -> Dictionary: return {"kind": "charm", "id": id})
+	if with_perks:
+		_shown.append_array(Run.perks.map(func(id: String) -> Dictionary: return {"kind": "perk", "id": id}))
 	if Run.wish_path != "":
 		_shown.push_front({"kind": "path", "id": Run.wish_path})
 	for old in get_children():
